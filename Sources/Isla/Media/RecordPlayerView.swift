@@ -1,12 +1,35 @@
 import SwiftUI
 import IslandCore
 
+/// Where the disc and the mixer go, as offsets from the window's centre.
+struct RecordPlayerLayout: Equatable {
+    static let mixerWidth: CGFloat = 220
+    private static let margin: CGFloat = 10
+    let diameter: CGFloat
+    /// 0 = centred under the title. Only a narrow window pushes the disc left to make room for the mixer.
+    let discOffset: CGFloat
+    let mixerOffset: CGFloat
+
+    init(size: CGSize, selectorDiameter: CGFloat, reservedHeight: CGFloat = 176) {
+        let available = max(120, min(660,
+                                     (size.width - 294 - selectorDiameter * 0.35) / 1.22,
+                                     (size.height - reservedHeight) / 1.22))
+        let centred = (size.width / 2 - 14 - Self.mixerWidth - Self.margin) / 0.64
+        diameter = min(available, max(centred, 240))
+        let gap = diameter * 0.14 + 14
+        let rightSide = diameter / 2 + gap + Self.mixerWidth + Self.margin
+        discOffset = min(0, size.width / 2 - rightSide)
+        mixerOffset = discOffset + diameter / 2 + gap + Self.mixerWidth / 2
+    }
+}
+
 @MainActor struct RecordPlayerView: View {
     @ObservedObject var music: AppleMusicService
     @ObservedObject var preferences: PreferencesStore
     @ObservedObject var presentation: RecordPlayerPresentation
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ObservedObject private var eq = AdaptiveEQController.shared
     @StateObject private var speakerBattery = BluetoothSpeakerBattery()
     @State private var artwork: NSImage?
     @State private var showsAmbiences = false
@@ -23,7 +46,9 @@ import IslandCore
     @State private var manualRotation = 0.0
     @State private var spinBias = 0.0
     @State private var frozenPhase = 0.0
-    @State private var lastPhase = 0.0
+    /// Written on every frame, so it must not be observable: as @State it redrew the whole window 60 times a second.
+    @State private var phaseBox = PhaseBox()
+    private final class PhaseBox { var value = 0.0 }
     @State private var coastVelocity = 0.0
     /// Mechanical hand-off when loading a disc from the changer onto the platter.
     @State private var changerHandOff: ChangerHandOff?
@@ -53,38 +78,43 @@ import IslandCore
     private var palette: RecordPlayerPalette { presentation.palette }
     private var ink: Color { palette.ink }
     private var accent: Color { palette.accent }
+    private var studio: Bool { presentation.style == .studio }
     private var reduceMotion: Bool { systemReduceMotion || preferences.value.reduceMotion }
 
     var body: some View {
         GeometryReader { proxy in
             // Half the disc selector sits outside the left window edge (clipsToBounds).
-            let selectorDiameter: CGFloat = min(320, max(220, proxy.size.height * 0.55))
-            let diameter = max(120, min(660,
-                                        (proxy.size.width - 294 - selectorDiameter * 0.35) / 1.22,
-                                        (proxy.size.height - 176) / 1.22))
+            let selectorDiameter: CGFloat = studio ? min(460, max(260, min(proxy.size.height * 0.62, proxy.size.width * 0.36)))
+                : min(320, max(220, proxy.size.height * 0.55))
+            let layout = RecordPlayerLayout(size: proxy.size, selectorDiameter: selectorDiameter,
+                                            reservedHeight: studio ? 270 : 176)
+            let diameter = layout.diameter
             let snapshot = music.state.snapshot
             let ticking = presentation.isVisible && music.enabled && snapshot?.playing == true
             let spinning = ticking && !reduceMotion
             ZStack(alignment: .leading) {
                 ZStack {
-                    HStack(spacing: diameter * 0.14 + 14) {
-                        turntable(diameter: diameter, snapshot: snapshot, ticking: ticking, spinning: spinning)
-                            .overlay {
-                                changerHandOffOverlay(diameter: diameter)
-                            }
-                        RecordPlayerMixer(
-                            music: music,
-                            preferences: preferences,
-                            palette: palette,
-                            active: presentation.isVisible && music.enabled
-                        )
-                            .frame(width: 220)
-                    }
-                    .padding(.leading, max(diameter * 0.08, selectorDiameter * 0.28))
+                    // The disc shares the title's axis; the mixer hangs off its right side.
+                    turntable(diameter: diameter, snapshot: snapshot, ticking: ticking, spinning: spinning)
+                        .overlay {
+                            changerHandOffOverlay(diameter: diameter)
+                        }
+                        .offset(x: layout.discOffset)
+                    RecordPlayerMixer(
+                        music: music,
+                        preferences: preferences,
+                        palette: palette,
+                        active: presentation.isVisible && music.enabled,
+                        studio: studio,
+                        volumeNudge: presentation.volumeNudge
+                    )
+                        .frame(width: RecordPlayerLayout.mixerWidth)
+                        .offset(x: layout.mixerOffset)
                     VStack {
                         trackHeading(snapshot)
                         Spacer(minLength: 0)
-                        playbackBar(snapshot, ticking: ticking)
+                        if studio { studioBar(snapshot, ticking: ticking) }
+                        else { playbackBar(snapshot, ticking: ticking) }
                     }
                     .padding(.horizontal, 24)
                     .padding(.vertical, 14)
@@ -98,6 +128,9 @@ import IslandCore
                         diameter: selectorDiameter,
                         currentTitle: snapshot?.title,
                         currentArtist: snapshot?.artist,
+                        studio: studio,
+                        currentArtwork: artwork,
+                        labelLimit: proxy.size.width / 2 + layout.discOffset - diameter * 0.61 - 12,
                         onPlay: { track, incoming, data in
                             await loadDiscFromChanger(trackID: track.id, incoming: incoming, primed: data)
                         }
@@ -164,7 +197,7 @@ import IslandCore
         }
         .onChange(of: holdingPlatter) { _, holding in
             if holding {
-                frozenPhase = lastPhase
+                frozenPhase = phaseBox.value
                 coastVelocity = 0
             }
         }
@@ -192,14 +225,18 @@ import IslandCore
             let progress = duration > 0 ? min(1, elapsed / duration) : 0
             // 33⅓ rpm = 200°/s. When paused (or Reduce Motion) the platter stays where it stopped
             // instead of snapping back to 0°; resuming continues from the same groove.
-            let phase = spinning ? (elapsed * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360) : lastPhase
+            let phase = spinning ? (elapsed * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360) : phaseBox.value
             let platterPhase = (holdingPlatter || coasting) ? frozenPhase : phase
             let rotation = platterPhase + manualRotation + spinBias
             let playing = snapshot?.playing == true
             let incoming = incomingArtwork(for: swapOffset, commit: swapCommit)
             let frontArt = outgoingArtwork ?? artwork
             ZStack {
-                if ticking && !swapping {
+                if studio, spinning, !swapping, eq.running {
+                    RecordSpectrumRing(diameter: diameter, accent: accent) { eq.visualLevels() }
+                        .frame(width: diameter * 1.22, height: diameter * 1.22)
+                        .allowsHitTesting(false)
+                } else if ticking && !swapping {
                     RecordSoundWaves(diameter: diameter,
                                      elapsed: spinning && !holdingPlatter ? elapsed : 0.8,
                                      accent: accent)
@@ -287,7 +324,7 @@ import IslandCore
                         coastVelocity = 0
                     }
                 } else if !holdingPlatter {
-                    lastPhase = phase
+                    phaseBox.value = phase
                 }
             }
         }
@@ -439,12 +476,21 @@ import IslandCore
         }
     }
 
-    private var paletteSelector: some View {
-        playerButton {
-            showsAmbiences = true
-        } label: {
-            Image(systemName: "command")
+    @ViewBuilder private var ambienceTrigger: some View {
+        if studio {
+            Button { showsAmbiences = true } label: { Image(systemName: "paintpalette") }
+                .buttonStyle(StudioButtonStyle(palette: palette))
+        } else {
+            playerButton {
+                showsAmbiences = true
+            } label: {
+                Image(systemName: "command")
+            }
         }
+    }
+
+    private var paletteSelector: some View {
+        ambienceTrigger
         .accessibilityLabel("Elegir ambiente")
         .help("Mantén pulsado para ver los ambientes")
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in
@@ -453,6 +499,11 @@ import IslandCore
         .popover(isPresented: $showsAmbiences, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Ambientes").font(.headline).accessibilityAddTraits(.isHeader)
+                Picker("Estilo", selection: Binding(get: { presentation.style }, set: { presentation.select($0) })) {
+                    ForEach(RecordPlayerStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                Text("Repite el mismo ⌘número para alternar de estilo.").font(.caption).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.fixed(134)), GridItem(.fixed(134))], spacing: 8) {
                     ForEach(RecordPlayerPalette.allCases) { item in
                         ambienceButton(item)
@@ -471,20 +522,103 @@ import IslandCore
         }
     }
 
-    @ViewBuilder private var shuffleButton: some View {
-        let button = Button {
-            guard !shuffleBusy else { return }
-            shuffleBusy = true
-            let target = !shuffleOn
-            Task {
-                defer { shuffleBusy = false }
-                do {
-                    shuffleOn = try await music.shuffle(target)
-                    music.error = nil
-                } catch {
-                    music.error = error.localizedDescription
+    private func toggleShuffle() {
+        guard !shuffleBusy else { return }
+        shuffleBusy = true
+        let target = !shuffleOn
+        Task {
+            defer { shuffleBusy = false }
+            do {
+                shuffleOn = try await music.shuffle(target)
+                music.error = nil
+            } catch {
+                music.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// Progress on its own line; below, three groups: mode, transport and extras.
+    private func studioBar(_ snapshot: MediaSnapshot?, ticking: Bool) -> some View {
+        VStack(spacing: 8) {
+            if let error = music.error {
+                Text(error).font(.caption).foregroundStyle(accent).lineLimit(2)
+            }
+            if let snapshot {
+                if snapshot.duration > 0 {
+                    TimelineView(.animation(minimumInterval: 1, paused: !ticking)) { context in
+                        let cue = pendingCue.flatMap { $0.trackID == snapshot.trackID ? $0.fraction : nil }
+                        let elapsed = cue.map { $0 * snapshot.duration } ?? music.displayPosition(at: context.date)
+                        HStack(spacing: 10) {
+                            Text(clock(elapsed)).frame(width: 42, alignment: .trailing)
+                            StudioSeekBar(progress: min(1, max(0, elapsed / snapshot.duration)), palette: palette) { fraction in
+                                pendingCue = PendingCue(trackID: snapshot.trackID, fraction: fraction)
+                                music.cue(to: fraction, trackID: snapshot.trackID)
+                            }
+                            Text(clock(snapshot.duration)).frame(width: 42, alignment: .leading)
+                        }
+                        .font(.caption.monospacedDigit()).foregroundStyle(ink.opacity(0.72))
+                    }
+                }
+                HStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        shuffleButton
+                        if snapshot.source == .appleMusic, !snapshot.trackID.hasPrefix("mediaremote:") {
+                            StudioFavoriteButton(palette: palette, trackID: snapshot.trackID)
+                        }
+                        StudioSleepButton(palette: palette, music: music)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 10) {
+                        studioButton("backward.end.fill", "Canción anterior") { music.send(.previous) }
+                        studioButton(snapshot.playing ? "pause.fill" : "play.fill", snapshot.playing ? "Pausar" : "Reproducir",
+                                     active: true, size: 50) { music.send(.playPause) }
+                        studioButton("forward.end.fill", "Siguiente canción") { music.send(.next) }
+                    }
+                    HStack(spacing: 8) {
+                        if let battery = speakerBattery.reading {
+                            Label("\(battery.percent) %", systemImage: battery.symbol)
+                                .font(.caption.monospacedDigit()).foregroundStyle(ink.opacity(0.65)).fixedSize()
+                                .help(battery.name)
+                        }
+                        RecordQueuePlaylistButton(studio: palette) {
+                            shuffleOn = false
+                            changerEpoch += 1
+                        }
+                        RecordPlaylistPicker(track: snapshot, studio: palette).id(snapshot.trackID)
+                        paletteSelector
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    Text(preferences.value.musicEnabled ? "Reproduce una canción en Apple Music o Spotify." : "Conecta Música para ver la canción y la carátula.")
+                        .font(.callout).foregroundStyle(ink.opacity(0.72))
+                    Button(preferences.value.musicEnabled ? "Abrir música" : "Conectar música") {
+                        if preferences.value.musicEnabled { music.openPreferredPlayer(preferences.value.musicSource) }
+                        else { preferences.value.musicEnabled = true }
+                    }
+                    .buttonStyle(StudioButtonStyle(palette: palette, active: true))
+                    paletteSelector
                 }
             }
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 13)
+        .frame(maxWidth: 700)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 54, style: .continuous))
+    }
+
+    private func studioButton(_ symbol: String, _ label: String, active: Bool = false, size: CGFloat = 38,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol) }
+            .buttonStyle(StudioButtonStyle(palette: palette, active: active, size: size))
+            .accessibilityLabel(label)
+            .help(label)
+    }
+
+    @ViewBuilder private var shuffleButton: some View {
+        let button = Button {
+            toggleShuffle()
         } label: {
             Group {
                 if shuffleBusy {
@@ -508,7 +642,9 @@ import IslandCore
                 shuffleOn = enabled
             }
         }
-        if #available(macOS 26.0, *), !reduceTransparency {
+        if studio {
+            button.buttonStyle(StudioButtonStyle(palette: palette, active: shuffleOn))
+        } else if #available(macOS 26.0, *), !reduceTransparency {
             if shuffleOn {
                 button.buttonStyle(.glassProminent).tint(accent)
             } else {
@@ -547,7 +683,6 @@ import IslandCore
         }
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .keyboardShortcut(KeyEquivalent(Character(item.shortcut)), modifiers: .command)
     }
 
     @ViewBuilder private func playbackMaterial<Content: View>(_ content: Content) -> some View {

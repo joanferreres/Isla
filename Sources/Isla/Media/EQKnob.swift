@@ -5,6 +5,8 @@ struct EQKnob: View {
     let title: String
     let gain: Double?
     let accent: Color
+    /// Lights the arc from the centre to the value.
+    var showsValueArc = false
     let apply: (Double) -> Void
 
     @GestureState private var adjustment: Double?
@@ -18,6 +20,12 @@ struct EQKnob: View {
                 Circle().trim(from: 0, to: 0.75)
                     .stroke(.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(135))
+                if showsValueArc, let displayedGain, displayedGain != 0 {
+                    let reach = displayedGain / 12 * 0.375
+                    Circle().trim(from: 0.375 + min(0, reach), to: 0.375 + max(0, reach))
+                        .stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(135))
+                }
                 Circle().fill(.linearGradient(colors: [Color(white: 0.30), Color(white: 0.08)],
                                               startPoint: .topLeading, endPoint: .bottomTrailing))
                     .strokeBorder(.white.opacity(0.28), style: StrokeStyle(lineWidth: 3, dash: [1, 1.8]))

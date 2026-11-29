@@ -10,6 +10,7 @@ actor ClaudeSessionReader {
  private var discovered=Date.distantPast
  private var files:[URL]=[]
  private var started:Date?
+ private var questions:[AgentQuestion]=[]
  private let root:URL
  init(root:URL?=nil) {
  let home=FileManager.default.homeDirectoryForCurrentUser
@@ -27,6 +28,8 @@ actor ClaudeSessionReader {
  files=found
  cursors=cursors.filter{ files.contains($0.key) }
  }
+ /// Questions found by the last scan.
+ func takeQuestions() -> [AgentQuestion] { defer { questions=[] };return questions }
  func scan() -> [TurnCompletion] {
  let isFirst=started == nil;if isFirst { started=Date() };discover()
  var result:[TurnCompletion]=[]
@@ -43,6 +46,7 @@ actor ClaudeSessionReader {
  guard let data=try? handle.read(upToCount:Int(min(size-cursor.offset,4*1024*1024))) else { continue }
  cursor.offset += UInt64(data.count)
  for line in cursor.buffer.append(data) {
+ if let question=AgentQuestion(transcriptLine:line,transcript:url) { questions.append(question) }
  if let completion=ClaudeTurnEvent.completion(line:line),seen.insert(completion.sessionID+":"+completion.turnID).inserted { result.append(completion) }
  }
  cursors[url]=cursor

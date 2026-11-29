@@ -7,6 +7,8 @@ struct ChangerDisc: View {
     let artwork: NSImage?
     let palette: RecordPlayerPalette
     let emphasized: Bool
+    /// Studio style: coloured stand-in while there is no cover.
+    var placeholder: Color?
 
     var body: some View {
         ZStack {
@@ -15,6 +17,11 @@ struct ChangerDisc: View {
                 Image(nsImage: artwork)
                     .resizable()
                     .scaledToFill()
+            } else if let placeholder {
+                Circle().fill(placeholder)
+                Circle().fill(AngularGradient(colors: [.white.opacity(0.22), .clear, .white.opacity(0.12), .clear, .white.opacity(0.22)], center: .center))
+                Circle().strokeBorder(.black.opacity(0.25), lineWidth: 1).padding(9)
+                Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1).padding(15)
             } else {
                 Circle()
                     .fill(
@@ -38,6 +45,8 @@ struct ChangerDisc: View {
 }
 
 struct ChangerTurnSurface: NSViewRepresentable {
+    /// Visible part from the centre; gestures beyond it belong to the platter.
+    var reach: CGFloat?
     let onTorque: (Double) -> Void
     let onFinish: (Bool) -> Void
 
@@ -45,12 +54,14 @@ struct ChangerTurnSurface: NSViewRepresentable {
         let view = Surface()
         view.onTorque = onTorque
         view.onFinish = onFinish
+        view.reach = reach
         return view
     }
 
     func updateNSView(_ view: Surface, context: Context) {
         view.onTorque = onTorque
         view.onFinish = onFinish
+        view.reach = reach
     }
 
     static func dismantleNSView(_ view: Surface, coordinator: ()) { view.stop() }
@@ -58,6 +69,7 @@ struct ChangerTurnSurface: NSViewRepresentable {
     final class Surface: NSView {
         var onTorque: ((Double) -> Void)?
         var onFinish: ((Bool) -> Void)?
+        var reach: CGFloat?
         private var monitor: Any?
         private var active = false
 
@@ -97,6 +109,7 @@ struct ChangerTurnSurface: NSViewRepresentable {
             guard point.x >= bounds.midX - 2 else { return false }
             let dx = point.x - bounds.midX
             let dy = point.y - bounds.midY
+            if let reach, dx > reach { return false }
             return hypot(dx, dy) <= max(bounds.width, bounds.height) * 0.55
         }
 

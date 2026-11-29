@@ -20,6 +20,7 @@ struct MusicReply:Codable,Sendable { var snapshot:MediaSnapshot?;var artwork:Dat
  var neighbors:MusicNeighbors?
  var playlistCatalog:MusicPlaylistCatalog?
  var shuffleEnabled:Bool?
+ var favorite:Bool?
  func artwork(for trackID:String) -> Data? { artworkTrackID == trackID ? artwork : nil }
 }
 @MainActor enum MusicHelper {
@@ -329,6 +330,20 @@ struct MusicReply:Codable,Sendable { var snapshot:MediaSnapshot?;var artwork:Dat
  end tell
  """
  } else { source="return {}" }
+ case "favorite","favoriteOn","favoriteOff":
+ if let argument, argument.utf8.count <= 32, argument.utf8.allSatisfy({
+  (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+ }) {
+ let change=operation == "favorite" ? "" : "set favorited of t to \(operation == "favoriteOn")"
+ source="""
+ tell application "Music"
+ set t to current track
+ if persistent ID of t is not "\(argument)" then return {}
+ \(change)
+ return favorited of t
+ end tell
+ """
+ } else { source="return {}" }
  case "cue":
  if let argument,let seconds=Double(argument),seconds.isFinite,seconds>=0 {
  let position=String(format:"%.3f",locale:Locale(identifier:"en_US_POSIX"),seconds)
@@ -346,6 +361,9 @@ struct MusicReply:Codable,Sendable { var snapshot:MediaSnapshot?;var artwork:Dat
  if let error { reply.errorCode=error[NSAppleScript.errorNumber] as? Int;reply.error=reply.errorCode == -1743 ? "Permite a Isla controlar Apple Music en Privacidad > Automatización." : "Apple Music no respondió a la consulta." }
  else if operation == "volume", let descriptor, descriptor.descriptorType == typeSInt32 {
  reply.volume = Int(descriptor.int32Value)
+ }
+ else if operation.hasPrefix("favorite"),let descriptor {
+ if descriptor.descriptorType == typeTrue || descriptor.descriptorType == typeFalse || descriptor.descriptorType == typeBoolean { reply.favorite=descriptor.booleanValue }
  }
  else if operation == "read",let d=descriptor,d.numberOfItems >= 6 {
  let genre=d.numberOfItems >= 7 ? (d.atIndex(7)?.stringValue ?? "") : ""
@@ -514,13 +532,13 @@ actor AppleMusicBridge:AppleMusicReading {
  guard let volume = try query("volume", argument: value.map(String.init)).volume else {
  throw MusicFailure(message: "Abre Música para controlar su volumen.")
  }
+ return volume
+ }
  func shuffle(_ value:Bool?) async throws -> Bool {
   if let value { return try query("setShuffle",argument:value ? "1" : "0").shuffleEnabled ?? value }
   return try query("shuffleState").shuffleEnabled ?? false
  }
  func activeSource() async -> MediaSource? { .appleMusic }
- return volume
- }
  func send(_ command:MediaCommand) async throws {
  switch command {
  case .previous: _=try query("previous")

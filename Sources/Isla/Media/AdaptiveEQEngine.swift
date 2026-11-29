@@ -61,6 +61,16 @@ final class StereoRing: @unchecked Sendable {
         if count < frames { primed = false }
     }
 
+    /// The last `frames` handed to the speakers, without consuming anything.
+    func recent(_ frames: Int) -> [Float]? {
+        lock.lock(); defer { lock.unlock() }
+        guard primed, readPos >= frames, frames < capacity else { return nil }
+        return (readPos - frames..<readPos).map { index in
+            let slot = index % capacity
+            return (storage[slot * 2] + storage[slot * 2 + 1]) * 0.5
+        }
+    }
+
     /// Mono down-mix of everything written since the last drain.
     func drainMono() -> [Float] {
         lock.lock(); defer { lock.unlock() }
@@ -101,12 +111,13 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     private var adaptiveOn = false
     private var bias = SpectrumBalance.Gains(bass: 0, mid: 0, treble: 0)
     private var current = SpectrumBalance.Gains(bass: 0, mid: 0, treble: 0)
+    private var preset: [Double]?
     private var analyzer: SpectrumBalance?
     private var firstWindow = true
     private var rate = 48_000.0
 
     private let engine = AVAudioEngine()
-    private let eq = AVAudioUnitEQ(numberOfBands: 3)
+    private let eq = AVAudioUnitEQ(numberOfBands: 3 + EqualizerPresets.frequencies.count)
     private var sourceNode: AVAudioSourceNode?
     private let playRing = StereoRing(frames: 1 << 17)
     private let analysisRing = StereoRing(frames: 1 << 17)
@@ -127,6 +138,13 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         bands[0].filterType = .lowShelf; bands[0].frequency = 140; bands[0].bypass = false
         bands[1].filterType = .parametric; bands[1].frequency = 1_000; bands[1].bandwidth = 2; bands[1].bypass = false
         bands[2].filterType = .highShelf; bands[2].frequency = 5_000; bands[2].bypass = false
+        for (index, frequency) in EqualizerPresets.frequencies.enumerated() {
+            bands[3 + index].filterType = .parametric
+            bands[3 + index].frequency = Float(frequency)
+            bands[3 + index].bandwidth = 1
+            bands[3 + index].gain = 0
+            bands[3 + index].bypass = false
+        }
     }
 
     // MARK: Control
@@ -137,11 +155,22 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         self.bias = bias
     }
 
+    func stopAdapting() {
+        stateLock.lock(); adaptiveOn = false; stateLock.unlock()
+    }
+
     func setGains(_ gains: SpectrumBalance.Gains) {
-        stateLock.lock()
+        stateLock.lock(); defer { stateLock.unlock() }
         current = gains
-        stateLock.unlock()
         apply(gains)
+    }
+
+    /// Ten-band curve on top of flat knobs; nil = none.
+    func setPreset(_ bands: [Double]?) {
+        stateLock.lock()
+        preset = bands?.count == EqualizerPresets.frequencies.count ? bands : nil
+        apply(current)
+        stateLock.unlock()
     }
 
     /// New track: re-measure quickly and jump straight to the new correction.
@@ -151,13 +180,16 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         firstWindow = true
     }
 
+    /// Call with `stateLock` held, so a late measurement cannot overwrite what the user just chose.
     private func apply(_ gains: SpectrumBalance.Gains) {
         let bands = eq.bands
         bands[0].gain = Float(gains.bass)
         bands[1].gain = Float(gains.mid)
         bands[2].gain = Float(gains.treble)
         // Headroom so boosted bands do not clip.
-        eq.globalGain = Float(-0.6 * max(0, gains.bass, gains.mid, gains.treble))
+        let curve = preset
+        for index in EqualizerPresets.frequencies.indices { bands[3 + index].gain = Float(curve?[index] ?? 0) }
+        eq.globalGain = Float(-0.6 * max(0, gains.bass, gains.mid, gains.treble, curve?.max() ?? 0))
     }
 
     // MARK: Start / stop
@@ -219,9 +251,9 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         current = initial
         analyzer = SpectrumBalance(sampleRate: sampleRate)
         firstWindow = true
+        apply(initial)
         stateLock.unlock()
         playRing.reset(); analysisRing.reset()
-        apply(initial)
 
         // Playback graph first (silent until audio arrives), so the original is never muted
         // without something ready to play it.
@@ -333,6 +365,13 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         isRunning = false
     }
 
+    /// Levels of what is sounding now, for the turntable's ring. nil when there is no audio to show.
+    func visualLevels(_ bands: SpectrumBands) -> [Float]? {
+        guard isRunning, let samples = playRing.recent(SpectrumBands.frames) else { return nil }
+        stateLock.lock(); let sampleRate = rate; stateLock.unlock()
+        return bands.levels(samples, sampleRate: sampleRate)
+    }
+
     // MARK: Adaptive loop
 
     private func tick() {
@@ -353,8 +392,8 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         firstWindow = false
         current = next
         self.analyzer = SpectrumBalance(sampleRate: rate)
-        stateLock.unlock()
         apply(next)
+        stateLock.unlock()
         onAdapt?(next)
     }
 

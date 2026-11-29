@@ -61,6 +61,9 @@ public struct AgentQuestion: Sendable, Equatable, Identifiable {
     public private(set) var transcript: URL?
     /// Set when the answer is a tool result; nil when it is the user's next message.
     public private(set) var toolUseID: String?
+    private var rawInput: Data?
+    /// From `AskUserQuestion` rather than the next-step box.
+    public private(set) var isTool = false
 
     public init(source: AlertSource, text: String, options: [String]) {
         self.source = source; self.text = text; self.options = options
@@ -77,27 +80,64 @@ public struct AgentQuestion: Sendable, Equatable, Identifiable {
         return results.isEmpty
     }
 
-    public init?(payload: Data, source: AlertSource) {
+    /// The same `AskUserQuestion`, arriving through the permission hook, which can carry the answer back.
+    /// Only one single-choice question: anything else needs the app's own form.
+    public init?(permissionPayload payload: Data) {
         guard let root = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any],
-              root["hook_event_name"] as? String == "PreToolUse",
-              let tool = root["tool_name"] as? String,
-              let input = root["tool_input"] as? [String: Any] else { return nil }
-        if tool == "AskUserQuestion" {
-            let questions = input["questions"] as? [[String: Any]] ?? []
-            let texts = questions.compactMap { $0["question"] as? String }
-            guard !texts.isEmpty else { return nil }
-            let options = (questions.first?["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
-            self.init(source: source, text: texts.joined(separator: "\n"), options: options)
-        } else if tool == "mcp__ccd_turn__wrap_up", let ask = input["ask"] as? String, !ask.isEmpty {
-            // The desktop app's "next step" box; turns that ask nothing have no `ask`.
-            let options = (input["actions"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
-            self.init(source: source, text: ask, options: options)
-        } else {
-            return nil
-        }
+              root["hook_event_name"] as? String == "PermissionRequest", root["tool_name"] as? String == "AskUserQuestion",
+              let input = root["tool_input"] as? [String: Any], let questions = input["questions"] as? [[String: Any]],
+              questions.count == 1, questions[0]["multiSelect"] as? Bool != true,
+              let text = questions[0]["question"] as? String,
+              let options = questions[0]["options"] as? [[String: Any]] else { return nil }
+        self.init(source: .claude, text: text, options: options.compactMap { $0["label"] as? String })
+        guard !self.options.isEmpty else { return nil }
         session = root["session_id"] as? String ?? ""
         if let path = root["transcript_path"] as? String, path.hasSuffix(".jsonl") { transcript = URL(fileURLWithPath: path) }
-        if tool == "AskUserQuestion" { toolUseID = root["tool_use_id"] as? String }
+        isTool = true
+        rawInput = try? JSONSerialization.data(withJSONObject: input)
+    }
+
+    /// What the permission hook prints to answer with one of the options.
+    public func hookOutput(answer: String) -> Data? {
+        guard options.contains(answer), let rawInput,
+              var input = (try? JSONSerialization.jsonObject(with: rawInput)) as? [String: Any] else { return nil }
+        input["answers"] = [text: answer]
+        let decision: [String: Any] = ["behavior": "allow", "updatedInput": input]
+        return try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": decision]])
+    }
+
+    /// A question written in Claude Code's session log: an `AskUserQuestion`, or the desktop app's
+    /// "next step" box (`wrap_up`; turns that ask nothing have no `ask`).
+    public init?(transcriptLine line: Data, transcript: URL, now: Date = Date()) {
+        // Cheap filter first: most lines are huge tool results.
+        guard line.range(of: Data("wrap_up".utf8)) != nil || line.range(of: Data("AskUserQuestion".utf8)) != nil,
+              let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              row["type"] as? String == "assistant", row["isSidechain"] as? Bool != true,
+              let content = (row["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return nil }
+        if let stamp = row["timestamp"] as? String {
+            let format = ISO8601DateFormatter()
+            format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = format.date(from: stamp), now.timeIntervalSince(date) > 60 { return nil }
+        }
+        for block in content where block["type"] as? String == "tool_use" {
+            guard let tool = block["name"] as? String, let input = block["input"] as? [String: Any] else { continue }
+            if tool == "AskUserQuestion" {
+                let questions = input["questions"] as? [[String: Any]] ?? []
+                let texts = questions.compactMap { $0["question"] as? String }
+                guard !texts.isEmpty else { continue }
+                let options = (questions.first?["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+                self.init(source: .claude, text: texts.joined(separator: "\n"), options: options)
+                toolUseID = block["id"] as? String
+                isTool = true
+            } else if tool == "mcp__ccd_turn__wrap_up", let ask = input["ask"] as? String, !ask.isEmpty {
+                let options = (input["actions"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+                self.init(source: .claude, text: ask, options: options)
+            } else { continue }
+            session = row["sessionId"] as? String ?? ""
+            self.transcript = transcript
+            return
+        }
+        return nil
     }
 }
 
@@ -123,7 +163,7 @@ public struct ApprovalHookConfig: Sendable {
 
     /// Answers permission prompts.
     public static let permission = Self(event: "PermissionRequest", marker: "--permission-hook", matcher: nil, timeout: 100)
-    /// Only watches Claude's questions go by.
+    /// Used by 0.8.86–0.8.87 to watch questions; kept only to remove it.
     public static let question = Self(event: "PreToolUse", marker: "--question-hook",
                                       matcher: "AskUserQuestion|mcp__ccd_turn__wrap_up", timeout: 10)
 

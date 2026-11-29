@@ -36,6 +36,7 @@ import IslandCore
  AdaptiveEQController.shared.configure(preferences: preferences, music: music)
  approvals.onArrival = { [weak self] request in self?.activity.previewNotification(source:request.source) }
  activity.alreadyAnnounced = { [weak self] event in event.source == .claude && self?.approvals.consumeAnnounced(session:event.sessionID) == true }
+ activity.onQuestion = { [weak self] question in if self?.preferences.value.claudeQuestionsEnabled == true { self?.approvals.show(question) } }
  approvals.onQuestion = { [weak self] question in self?.activity.previewNotification(source:question.source) }
  approvalPanel=ApprovalPanelController(center:approvals,openApp:{ [weak self] in self?.activity.open($0) },openUsage:{ [weak self] in self?.displays?.open(section:"IA") })
  let usageAlerts=UsageAlertService.shared
@@ -186,6 +187,10 @@ import IslandCore
   for url in urls where url.scheme == "isla" {
    switch url.host?.lowercased() {
    case "tocadiscos": openRecordPlayer()
+   // Buttons of the widget.
+   case "musica":
+    guard music.enabled else { break }
+    switch url.lastPathComponent { case "anterior": music.send(.previous);case "siguiente": music.send(.next);case "pausa": music.send(.playPause);default: break }
    case "alert","aviso": activity.previewNotification(source:AlertSource(rawValue:url.lastPathComponent.lowercased()) ?? .codex)
    case "limite":
     let source=AlertSource(rawValue:url.lastPathComponent.lowercased()) ?? .claude

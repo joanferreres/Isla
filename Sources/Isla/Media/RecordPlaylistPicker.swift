@@ -4,6 +4,7 @@ import IslandCore
 struct RecordPlaylistPicker: View {
     let track: MediaSnapshot
     var island: IslandModel?
+    var studio: RecordPlayerPalette?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var service = MusicPlaylistService()
     @State private var isOpen = false
@@ -72,7 +73,9 @@ struct RecordPlaylistPicker: View {
             isOpen.toggle()
             holdIsland(isOpen)
         } label: {
-            HStack(spacing: 3) {
+            if studio != nil {
+                Image(systemName: "text.badge.plus")
+            } else { HStack(spacing: 3) {
                 VStack(alignment: .leading, spacing: 3) {
                     Capsule().frame(width: 11, height: 2)
                     Capsule().frame(width: 11, height: 2)
@@ -82,9 +85,11 @@ struct RecordPlaylistPicker: View {
                     .font(.system(size: 12, weight: .semibold))
             }
                 .frame(minWidth: 24, minHeight: island == nil ? 32 : 28)
+            }
         }
         .buttonBorderShape(.capsule)
-        if island != nil { button.buttonStyle(.plain) }
+        if let studio { button.buttonStyle(StudioButtonStyle(palette: studio)) }
+        else if island != nil { button.buttonStyle(.plain) }
         else if #available(macOS 26.0, *), !reduceTransparency { button.buttonStyle(.glass) }
         else { button.buttonStyle(.bordered) }
     }

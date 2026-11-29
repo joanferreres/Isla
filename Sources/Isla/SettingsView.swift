@@ -172,7 +172,7 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  Text("Avisa al llegar al 80 % y al 95 %, y si el gasto se dispara respecto al ritmo que aguantaría hasta el reinicio. Codex se consulta cada 5 minutos; Claude y Cursor, cada 15, así que un pico puede tardar ese tiempo en verse.").font(.caption).foregroundStyle(.secondary)
  Text("Ocultar Codex de Inicio conserva sus avisos y estadísticas si sigue conectado.").font(.caption).foregroundStyle(.secondary)
  } header: { Label("Avisos",systemImage:"bell") }
- ApprovalSettings(preview:previewApproval,enabled:store.value.aiVisualEnabled)
+ ApprovalSettings(preview:previewApproval,enabled:store.value.aiVisualEnabled,questions:$store.value.claudeQuestionsEnabled)
  }
  }
  private var displays:some View {

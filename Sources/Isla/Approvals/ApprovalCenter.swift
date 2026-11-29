@@ -8,6 +8,12 @@ import IslandCore
     /// The latest question seen, shown until dismissed or a minute passes.
     @Published private(set) var question: AgentQuestion?
     private var questionTimer: Task<Void, Never>?
+    /// Set while a hook waits for this question's answer.
+    private var questionReply: ((Data?) -> Void)?
+    @Published private(set) var answering = false
+    @Published private(set) var answerProblem: String?
+    /// Presses the answer in the app; replaced in tests.
+    var pressAnswer: (AgentQuestion, String) async -> ClaudeAnswerer.Outcome = { await ClaudeAnswerer.answer(question: $0.text, label: $1) }
     /// The latest limit warning.
     @Published private(set) var usageAlert: UsageAlert?
     private var usageTimer: Task<Void, Never>?
@@ -29,9 +35,13 @@ import IslandCore
         guard server == nil else { return }
         let server = ApprovalServer(path: path) { [weak self] source, payload, connection in
             let request = ApprovalRequest(payload: payload, source: source)
-            let question = AgentQuestion(payload: payload, source: source)
+            let question = AgentQuestion(permissionPayload: payload)
             Task { @MainActor in
-                if let question { connection.answer(nil); self?.show(question); return }
+                if let self, let question, self.enabled {
+                    connection.watch { Task { @MainActor [weak self] in self?.hookLeft(question) } }
+                    self.show(question) { connection.answer($0) }
+                    return
+                }
                 guard let self, let request else { connection.answer(nil); return }
                 let id = request.id
                 connection.watch { Task { @MainActor [weak self] in self?.resolve(id, nil) } }
@@ -41,8 +51,15 @@ import IslandCore
         if server.start() { self.server = server }
     }
 
-    func show(_ question: AgentQuestion) {
-        guard enabled else { return }
+    func show(_ question: AgentQuestion, reply: ((Data?) -> Void)? = nil) {
+        guard enabled else { reply?(nil); return }
+        // The hook and the session log bring the same question: keep the one that can answer.
+        if reply == nil, questionReply != nil, self.question?.text == question.text { return }
+        let repeated = self.question?.text == question.text && self.question?.session == question.session
+        questionReply?(nil)
+        questionReply = reply
+        answering = false
+        answerProblem = nil
         self.question = question
         questionTimer?.cancel()
         announced = question.session.isEmpty ? nil : (question.session, Date().addingTimeInterval(60))
@@ -56,7 +73,7 @@ import IslandCore
             }
             self?.dismissQuestion()
         }
-        onQuestion?(question)
+        if !repeated { onQuestion?(question) }
     }
 
     func show(_ alert: UsageAlert) {
@@ -81,7 +98,41 @@ import IslandCore
         return true
     }
 
+    /// Answers with one of the options: through the waiting hook, or by pressing the button in the app.
+    func answer(_ question: AgentQuestion, with option: String) {
+        guard self.question?.id == question.id, !answering else { return }
+        if let reply = questionReply, let output = question.hookOutput(answer: option) {
+            questionReply = nil
+            reply(output)
+            dismissQuestion()
+            return
+        }
+        answering = true
+        answerProblem = nil
+        Task { [weak self] in
+            guard let press = self?.pressAnswer else { return }
+            let outcome = await press(question, option)
+            guard let self, self.question?.id == question.id else { return }
+            self.answering = false
+            switch outcome {
+            case .pressed: self.dismissQuestion()
+            case .noPermission: self.answerProblem = "Para contestar desde aquí, activa Isla en Privacidad y seguridad → Accesibilidad."
+            case .notFound: self.answerProblem = "No encuentro esa pregunta en la ventana de Claude. Ábrela para contestar."
+            }
+        }
+    }
+
+    private func hookLeft(_ question: AgentQuestion) {
+        guard self.question?.id == question.id else { return }
+        questionReply = nil
+        dismissQuestion()
+    }
+
     func dismissQuestion() {
+        questionReply?(nil)
+        questionReply = nil
+        answering = false
+        answerProblem = nil
         questionTimer?.cancel()
         question = nil
     }

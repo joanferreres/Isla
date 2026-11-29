@@ -69,14 +69,6 @@ enum ApprovalHook {
         exit(0)
     }
 
-    /// Hands a question over and leaves. Never prints: it must not affect the tool call.
-    static func notify(_ sourceName: String) -> Never {
-        if let source = AlertSource(rawValue: sourceName) {
-            _ = exchange(source: source, payload: FileHandle.standardInput.readDataToEndOfFile(), timeout: 3)
-        }
-        exit(0)
-    }
-
     static func exchange(source: AlertSource, payload: Data, path: String = ApprovalSocket.defaultPath, timeout: Int = 95) -> Data? {
         guard payload.count <= ApprovalSocket.maxPayload, let address = ApprovalSocket.address(path) else { return nil }
         let fd = ApprovalSocket.makeSocket()

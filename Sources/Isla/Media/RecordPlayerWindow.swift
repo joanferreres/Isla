@@ -8,6 +8,25 @@ import SwiftUI
     @Published private(set) var desktopEnabled = UserDefaults.standard.bool(forKey: "recordPlayer.desktopEnabled")
     @Published private(set) var palette = UserDefaults.standard.string(forKey: "recordPlayer.palette")
         .flatMap(RecordPlayerPalette.init(rawValue:)) ?? .blue
+    @Published private(set) var style = UserDefaults.standard.string(forKey: "recordPlayer.style")
+        .flatMap(RecordPlayerStyle.init(rawValue:)) ?? .classic
+    struct VolumeNudge: Equatable { var id = 0; var delta = 0 }
+    @Published private(set) var volumeNudge = VolumeNudge()
+    func nudgeVolume(_ delta: Int) { volumeNudge = VolumeNudge(id: volumeNudge.id + 1, delta: delta) }
+
+    /// ⌘ and a number picks the colour; again on the same colour swaps the style. ⌥⌘ goes straight to Estudio.
+    func choose(_ palette: RecordPlayerPalette, style: RecordPlayerStyle?) {
+        if let style { select(style) }
+        else if self.palette == palette { select(self.style == .classic ? .studio : .classic) }
+        select(palette)
+    }
+
+    func select(_ style: RecordPlayerStyle) {
+        guard self.style != style else { return }
+        self.style = style
+        UserDefaults.standard.set(style.rawValue, forKey: "recordPlayer.style")
+    }
+
     var onPaletteChange: ((RecordPlayerPalette) -> Void)?
 
     func setDesktopEnabled(_ enabled: Bool) {
@@ -24,13 +43,21 @@ import SwiftUI
 }
 
 private final class RecordPlayerNativeWindow: NSWindow {
-    var selectPalette: ((RecordPlayerPalette) -> Void)?
+    var selectPalette: ((RecordPlayerPalette, RecordPlayerStyle?) -> Void)?
+    /// Space and arrows; true when used.
+    var handleKey: ((UInt16) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers.isEmpty, handleKey?(event.keyCode) == true { return }
+        super.keyDown(with: event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if isKeyWindow, modifiers == .command, let selectPalette,
+        if isKeyWindow, modifiers == .command || modifiers == [.command, .option], let selectPalette,
            let palette = RecordPlayerPalette.allCases.first(where: { $0.shortcut == event.charactersIgnoringModifiers }) {
-            selectPalette(palette)
+            selectPalette(palette, modifiers == .command ? nil : .studio)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -130,13 +157,27 @@ private final class RecordPlayerDesktopPanel: NSPanel {
         window.miniwindowTitle = "Tocadiscos · Isla"
         window.miniwindowImage = Self.turntableMiniwindowImage()
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 560, height: 480)
+        window.contentMinSize = NSSize(width: 600, height: 540)
         window.collectionBehavior = [.fullScreenPrimary, .managed]
         window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
         window.isOpaque = true
         window.backgroundColor = presentation.palette.background
-        window.selectPalette = { [weak presentation] in presentation?.select($0) }
+        window.selectPalette = { [weak presentation] palette, style in
+            presentation?.choose(palette, style: style)
+        }
+        window.handleKey = { [weak self] key in
+            guard let self, self.music.enabled, let track = self.music.state.snapshot?.trackID else { return false }
+            switch key {
+            case 49: self.music.send(.playPause, trackID: track)
+            case 123: self.music.send(.previous, trackID: track)
+            case 124: self.music.send(.next, trackID: track)
+            case 125: self.presentation.nudgeVolume(-5)
+            case 126: self.presentation.nudgeVolume(5)
+            default: return false
+            }
+            return true
+        }
         presentation.onPaletteChange = { [weak window] in window?.backgroundColor = $0.background }
         window.delegate = self
         let hosting = IslandHostingView(rootView: RecordPlayerView(

@@ -37,7 +37,9 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Carátula, título, artista, progreso, búsqueda de posición, volumen, aleatorio y controles de reproducción en ambas apps.
 - Tocadiscos a ventana completa: vinilo animado, brazo, ondas y ambientes <kbd>⌘0</kbd>–<kbd>⌘9</kbd>.
 - **Selector de discos** en el borde izquierdo: gira con el trackpad, abanico al pasar el cursor, clic en un disco para cargarlo.
-- Mesa DJ: volumen, Graves / Medios / Agudos, presets de fábrica de Música.
+- Dos estilos: **Clásico** y **Estudio**. Repite el mismo <kbd>⌘</kbd>número para alternar; <kbd>⌥⌘</kbd>número va directo a Estudio. Estudio tiene bandeja de discos, visualizador, temporizador, favorita y progreso arrastrable.
+- Teclado: espacio, ← →, ↑ ↓.
+- Mesa DJ: volumen, Graves / Medios / Agudos y presets (los de Música, aplicados por Isla; también en Spotify).
 - Estilo **Adaptative**: EQ automático que analiza el audio en tu Mac (sin IA ni API) y ajusta graves, medios y agudos en cada canción.
 - Widget nativo y tocadiscos compacto en el escritorio para ambas fuentes.
 - Spotify tiene los mandos Graves/Medios/Agudos y el mismo EQ Adaptative. Sus playlists, la cola, «añadir a playlist» y el selector de discos usan la API web de Spotify: ver [Conectar Spotify](#conectar-spotify-playlists-y-selector-de-discos).
@@ -55,7 +57,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Calendario del día, recordatorio previo al próximo evento.
 - Límites de Codex, Cursor, Claude y Antigravity (cuota por modelo, solo lectura local) en Inicio, con aviso azul al terminar un turno de Antigravity. Una cuenta conectada se mantiene visible; si la consulta falla muestra el último dato en gris.
 - Avisos de límite de IA al 80 % y al 95 %, aviso si el gasto se dispara y previsión de cuándo se agota (**Ajustes → IA → Avisos**).
-- Permisos desde el notch (opcional): activa en **Ajustes → IA → Permisos** y aprueba o deniega lo que pidan Claude Code o Codex; también puede mostrar las preguntas de Claude. Se instala como enganche en `~/.claude/settings.json` / `~/.codex/hooks.json` (en Codex hay que autorizarlo con `/hooks`). Solo aparece si el modo de la sesión pide permiso. No funciona en Cowork ni con Cursor o Antigravity.
+- Permisos desde el notch (opcional): activa en **Ajustes → IA → Permisos** y aprueba o deniega lo que pidan Claude Code o Codex. Las preguntas de Claude Code también salen en el notch y se contestan desde ahí (interruptor aparte; para la caja de siguiente paso, Isla pulsa el botón en la app y necesita Accesibilidad). Los permisos se instalan como enganche en `~/.claude/settings.json` / `~/.codex/hooks.json` (en Codex hay que autorizarlo con `/hooks`). Solo aparece si el modo de la sesión pide permiso. No funciona en Cowork ni con Cursor o Antigravity.
 - Bandeja de archivos y AirDrop desde el notch.
 - Efecto opcional al cerrar la tapa (MacBook con sensor).
 
@@ -72,7 +74,7 @@ Concede solo lo que uses. Ruta base: **Ajustes del Sistema → Privacidad y segu
 | Permiso | Dónde activarlo | Para qué |
 | --- | --- | --- |
 | **Automatización → Music / Spotify** | Privacidad y seguridad → Automatización → Isla → **Music** o **Spotify** | Leer la canción y controlar reproducción, posición, volumen y aleatorio. Apple Music añade playlists y EQ. |
-| **Accesibilidad** | Privacidad y seguridad → Accesibilidad → activa **Isla** | Mandos Graves/Medios/Agudos, cambio de presets en la ventana EQ de Música, y añadir canciones del catálogo a playlists. |
+| **Accesibilidad** | Privacidad y seguridad → Accesibilidad → activa **Isla** | Añadir canciones del catálogo a playlists y contestar desde el notch la caja de siguiente paso de Claude. |
 | **Calendarios** | Privacidad y seguridad → Calendarios | Eventos del día y recordatorio previo. Isla solo lee. |
 | **Grabación de pantalla** | Privacidad y seguridad → Grabación de pantalla y de sistema | Solo el efecto visual al cerrar la tapa. No guarda vídeo. |
 | **Llavero** | Diálogo de macOS al conectar Claude/Cursor o al guardar API keys | Leer (solo para mostrar límites de uso) la sesión de Claude Desktop («Claude Safe Storage»), el OAuth de Claude Code o Cursor Safe Storage; guardar keys de Claude y ChatGPT para el EQ con IA. |
@@ -109,7 +111,7 @@ Más detalle en [docs/INSTALACION.md](docs/INSTALACION.md#primer-aviso-de-macos)
 | Quiero… | Qué hacer |
 | --- | --- |
 | **Música** | Ajustes → Módulos → Música: elige Automática, Apple Music o Spotify y reproduce una canción. Acepta el aviso de **Automatización** (o actívalo en Privacidad y seguridad → Automatización → Isla → Music/Spotify). |
-| **EQ / tocadiscos** | Activa **EQ Adaptative** en Ajustes y acepta el permiso de captura de audio. Los presets de Apple Music sí piden Accesibilidad. |
+| **EQ / tocadiscos** | Activa **EQ Adaptative** en Ajustes y acepta el permiso de captura de audio. |
 | **Calendario** | Activa Calendario y concede el permiso de **Calendarios**. Isla solo lee. |
 | **Consumo de IA (Codex, Cursor, Claude)** | Ver la sección siguiente. |
 | **EQ Adaptative** | No necesita API keys. Si no suena nada, revisa Privacidad y seguridad → captura de audio. |
@@ -146,7 +148,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.87**.
+**Isla 0.8.88**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

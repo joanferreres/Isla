@@ -9,6 +9,9 @@ public struct SoundProfile: Codable, Equatable, Sendable, Identifiable {
     public var manual: SpectrumBalance.Gains
     /// Where Adaptative had got to, so it does not start from zero each time.
     public var learned: SpectrumBalance.Gains
+    /// A preset in use instead of the knobs, with its curve.
+    public var preset: String?
+    public var presetBands: [Double]?
     /// The user's word on what the device is; nil = guess.
     public var kind: String?
     public var lastUsed: Date

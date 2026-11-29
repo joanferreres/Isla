@@ -23,6 +23,7 @@ enum RecordPlayerPalette: String, CaseIterable, Identifiable {
 
     var title: String { style.title }
     var shortcut: String { style.shortcut }
+    var rgb: (background: UInt32, accent: UInt32, ink: UInt32) { (style.background, style.accent, style.ink) }
     var background: NSColor { color(style.background) }
     var accent: Color { Color(nsColor: color(style.accent)) }
     var ink: Color { Color(nsColor: color(style.ink)) }

@@ -57,8 +57,26 @@ private struct ApprovalCard: View {
             }
             Text(question.text).font(.callout).lineLimit(6).fixedSize(horizontal: false, vertical: true)
             if !question.options.isEmpty {
-                Text("Opciones: " + question.options.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 6) {
+                    ForEach(question.options, id: \.self) { option in
+                        Button { center.answer(question, with: option) } label: {
+                            Text(option).lineLimit(2).frame(maxWidth: .infinity, minHeight: 24)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(option == question.options.first ? tint : .gray.opacity(0.35))
+                        // Same guard as permissions: a click already under way must not answer.
+                        .disabled(center.answering || armed != question.id)
+                    }
+                }
+                .task(id: question.id) {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { armed = question.id }
+                }
+            }
+            if center.answering {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Contestando en Claude…").font(.caption).foregroundStyle(.secondary) }
+            } else if let problem = center.answerProblem {
+                Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Button("Cerrar") { center.dismissQuestion() }
@@ -123,6 +141,7 @@ private struct ApprovalCard: View {
     private let center: ApprovalCenter
     private var panel: NSPanel?
     private var subscription: AnyCancellable?
+    private var resize: AnyCancellable?
     private let openApp: (AlertSource) -> Void
     private let openUsage: () -> Void
 
@@ -137,6 +156,10 @@ private struct ApprovalCard: View {
                 guard let self else { return }
                 if id == nil { self.panel?.orderOut(nil) } else { self.show() }
             }
+        // The card grows when it has something to say.
+        resize = center.$answering.combineLatest(center.$answerProblem).dropFirst()
+            .debounce(for: .milliseconds(60), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in if self?.panel?.isVisible == true { self?.show() } }
     }
 
     private func show() {
@@ -169,10 +192,10 @@ private struct ApprovalCard: View {
 struct ApprovalSettings: View {
     let preview: () -> Void
     let enabled: Bool
+    @Binding var questions: Bool
     private let installer = ApprovalHookInstaller()
     @State private var claude = false
     @State private var codex = false
-    @State private var questions = false
     @State private var error: String?
     @State private var warnings: [String] = []
 
@@ -180,7 +203,8 @@ struct ApprovalSettings: View {
         Section {
             Toggle("Aprobar permisos de Claude Code desde Isla", isOn: binding(.claude, $claude))
             Toggle("Aprobar permisos de Codex desde Isla", isOn: binding(.codex, $codex))
-            Toggle("Mostrar en la isla las preguntas de Claude Code", isOn: binding(.claude, $questions, hook: .question))
+            Toggle("Mostrar en la isla las preguntas de Claude Code", isOn: $questions)
+                .onChange(of: questions) { _, _ in try? installer.set(false, for: .claude, hook: .question) }
             if codex {
                 Text("Codex ignora el enganche hasta que lo autorices: abre codex en Terminal, escribe /hooks y confía en el de Isla.")
                     .font(.caption).foregroundStyle(.orange)
@@ -190,7 +214,7 @@ struct ApprovalSettings: View {
             }
             Button("Probar permiso", action: preview).disabled(!enabled)
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
-            Text("Cuando la IA va a pedirte permiso, aparece bajo el notch con lo que quiere hacer. Si no respondes en 90 segundos, Isla está cerrada o eliges «Sin avisos», pregunta la app como siempre. Activarlo añade un enganche en sus ajustes (con copia .isla-backup) y se aplica en las sesiones nuevas. Cursor y Antigravity no lo permiten.")
+            Text("Cuando la IA va a pedirte permiso, aparece bajo el notch con lo que quiere hacer. Si no respondes en 90 segundos, Isla está cerrada o eliges «Sin avisos», pregunta la app como siempre. Activar los permisos añade un enganche en sus ajustes (con copia .isla-backup) y se aplica en las sesiones nuevas. Cursor y Antigravity no lo permiten.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { Label("Permisos", systemImage: "checkmark.shield") }
         .onAppear { refresh() }
@@ -201,14 +225,13 @@ struct ApprovalSettings: View {
     private func refresh() {
         claude = installer.isInstalled(.claude)
         codex = installer.isInstalled(.codex)
-        questions = installer.isInstalled(.claude, hook: .question)
         warnings = [(AlertSource.claude, claude), (.codex, codex)]
             .compactMap { source, on in on ? installer.modeWarning(source) : nil }
     }
 
-    private func binding(_ source: AlertSource, _ state: Binding<Bool>, hook: ApprovalHookConfig = .permission) -> Binding<Bool> {
+    private func binding(_ source: AlertSource, _ state: Binding<Bool>) -> Binding<Bool> {
         Binding(get: { state.wrappedValue }, set: { value in
-            do { try installer.set(value, for: source, hook: hook); error = nil }
+            do { try installer.set(value, for: source); error = nil }
             catch let failure { error = failure.localizedDescription }
             refresh()
         })

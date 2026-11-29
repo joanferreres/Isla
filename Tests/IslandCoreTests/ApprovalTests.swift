@@ -50,29 +50,56 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNil(ApprovalModeWarning.codex(config: "[profiles.yolo]\napproval_policy = \"never\""))
     }
 
-    func testReadsQuestionsFromBothBoxes() throws {
-        let box = try XCTUnwrap(AgentQuestion(payload: data(
-            #"{"hook_event_name":"PreToolUse","tool_name":"mcp__ccd_turn__wrap_up","tool_input":{"ask":"¿Sigo?","actions":[{"label":"Sí"},{"action":"commit"}]}}"#), source: .claude))
+    private func row(_ tool: String, _ input: String, type: String = "assistant", extra: String = "") -> Data {
+        data(#"{"type":"\#(type)","sessionId":"s"\#(extra),"message":{"content":[{"type":"tool_use","id":"t1","name":"\#(tool)","input":\#(input)}]}}"#)
+    }
+    private func question(_ line: Data) -> AgentQuestion? { AgentQuestion(transcriptLine: line, transcript: URL(fileURLWithPath: "/x.jsonl")) }
+
+    func testReadsQuestionsFromTheSessionLog() throws {
+        let box = try XCTUnwrap(question(row("mcp__ccd_turn__wrap_up", #"{"ask":"¿Sigo?","actions":[{"label":"Sí"},{"action":"commit"}]}"#)))
         XCTAssertEqual(box.text, "¿Sigo?")
         XCTAssertEqual(box.options, ["Sí"])
-        let ask = try XCTUnwrap(AgentQuestion(payload: data(
-            #"{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"¿Cuál?","options":[{"label":"A"},{"label":"B"}]}]}}"#), source: .claude))
+        XCTAssertEqual(box.session, "s")
+        let ask = try XCTUnwrap(question(row("AskUserQuestion", #"{"questions":[{"question":"¿Cuál?","options":[{"label":"A"},{"label":"B"}]}]}"#)))
         XCTAssertEqual(ask.options, ["A", "B"])
-        XCTAssertNil(AgentQuestion(payload: data(#"{"hook_event_name":"PreToolUse","tool_name":"mcp__ccd_turn__wrap_up","tool_input":{"recap":"x"}}"#), source: .claude))
-        XCTAssertNil(AgentQuestion(payload: data(#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{}}"#), source: .claude))
+    }
+
+    func testIgnoresWhatIsNotAQuestionForTheUserNow() {
+        let ask = #"{"ask":"¿Sigo?"}"#
+        XCTAssertNil(question(row("mcp__ccd_turn__wrap_up", #"{"recap":"x"}"#)))
+        XCTAssertNil(question(row("Bash", #"{"command":"wrap_up"}"#)))
+        XCTAssertNil(question(row("mcp__ccd_turn__wrap_up", ask, type: "user")))
+        XCTAssertNil(question(row("mcp__ccd_turn__wrap_up", ask, extra: #","isSidechain":true"#)))
+        XCTAssertNil(question(row("mcp__ccd_turn__wrap_up", ask, extra: #","timestamp":"2020-01-01T00:00:00.000Z""#)))
+        XCTAssertNil(question(data("wrap_up broken")))
     }
 
     func testQuestionKnowsWhenItWasAnswered() throws {
-        let ask = try XCTUnwrap(AgentQuestion(payload: data(
-            #"{"hook_event_name":"PreToolUse","session_id":"s","transcript_path":"/x.jsonl","tool_use_id":"t1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"?"}]}}"#), source: .claude))
-        XCTAssertEqual(ask.session, "s")
+        let ask = try XCTUnwrap(question(row("AskUserQuestion", #"{"questions":[{"question":"?"}]}"#)))
         XCTAssertTrue(ask.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}"#)))
         XCTAssertFalse(ask.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2"}]}}"#)))
-        let box = try XCTUnwrap(AgentQuestion(payload: data(
-            #"{"hook_event_name":"PreToolUse","tool_name":"mcp__ccd_turn__wrap_up","tool_use_id":"t1","tool_input":{"ask":"?"}}"#), source: .claude))
+        let box = try XCTUnwrap(question(row("mcp__ccd_turn__wrap_up", #"{"ask":"?"}"#)))
         XCTAssertFalse(box.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}"#)))
         XCTAssertTrue(box.isAnswered(by: data(#"{"type":"user","message":{"content":"sí"}}"#)))
         XCTAssertFalse(box.isAnswered(by: data(#"{"type":"assistant","message":{"content":"x"}}"#)))
+    }
+
+    func testAnswersAnAskUserQuestionThroughThePermissionHook() throws {
+        let payload = data(#"{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","session_id":"s","tool_input":{"questions":[{"question":"¿Cuál?","header":"h","options":[{"label":"A"},{"label":"B"}]}]}}"#)
+        let question = try XCTUnwrap(AgentQuestion(permissionPayload: payload))
+        let output = try object(XCTUnwrap(question.hookOutput(answer: "B")))
+        let decision = try XCTUnwrap((output["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        XCTAssertEqual(decision["behavior"] as? String, "allow")
+        let input = try XCTUnwrap(decision["updatedInput"] as? [String: Any])
+        XCTAssertEqual((input["answers"] as? [String: String])?["¿Cuál?"], "B")
+        XCTAssertEqual((input["questions"] as? [Any])?.count, 1)
+        XCTAssertNil(question.hookOutput(answer: "otra"))
+    }
+
+    func testFormsThatNeedTheAppAreNotAnsweredHere() {
+        XCTAssertNil(AgentQuestion(permissionPayload: data(#"{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"1","options":[{"label":"A"}]},{"question":"2","options":[{"label":"B"}]}]}}"#)))
+        XCTAssertNil(AgentQuestion(permissionPayload: data(#"{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"1","multiSelect":true,"options":[{"label":"A"}]}]}}"#)))
+        XCTAssertNil(AgentQuestion(permissionPayload: data(#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{}}"#)))
     }
 
     func testQuestionAndPermissionHooksAreIndependent() throws {

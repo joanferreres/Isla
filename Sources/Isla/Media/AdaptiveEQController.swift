@@ -28,11 +28,13 @@ import IslandCore
     /// Output in use, for the profiles list.
     @Published private(set) var currentDevice = ""
     private var runningDevice = ""
-    private var presetActive = false
+    /// Preset in use, if any.
+    @Published private(set) var preset: String?
+    private var presetBands: [Double]?
     private let store = SoundProfileStore.shared
 
     var outputLabel: String { store.corrected(outputMonitor.output).shortLabel }
-    private var runningStatus: String { "\(preferences?.value.musicClaudeEQEnabled == true ? "Adaptative" : "Manual") · \(outputLabel)" }
+    private var runningStatus: String { "\(preferences?.value.musicClaudeEQEnabled == true ? "Adaptative" : preset ?? "Manual") · \(outputLabel)" }
 
     func configure(preferences: PreferencesStore, music: AppleMusicService) {
         guard self.preferences == nil else { return }
@@ -61,6 +63,9 @@ import IslandCore
         reconcile()
     }
 
+    private let visualBands = SpectrumBands(count: RecordSpectrumRing.bars / 2)
+    func visualLevels() -> [Float]? { running ? engine.visualLevels(visualBands) : nil }
+
     // MARK: Device profiles
 
     /// Loads what is saved for the output in use (or starts a profile for it).
@@ -68,16 +73,18 @@ import IslandCore
         guard let preferences else { return }
         let output = outputMonitor.output
         currentDevice = output.uid
-        guard !presetActive,
-              let profile = store.use(output, adaptiveByDefault: preferences.value.musicClaudeEQEnabled) else { reconcile(); return }
+        guard let profile = store.use(output, adaptiveByDefault: preferences.value.musicClaudeEQEnabled) else { reconcile(); return }
         apply(profile)
     }
 
     private func apply(_ profile: SoundProfile) {
-        let saved = profile.adaptive ? profile.learned : profile.manual
-        manual = profile.adaptive ? [:] : Self.dictionary(profile.manual)
-        gains = Self.dictionary(saved)
+        let curve = profile.adaptive ? nil : profile.presetBands
+        let saved = profile.adaptive ? profile.learned : curve == nil ? profile.manual : Self.flat
+        setPresetState(curve == nil ? nil : profile.preset, curve)
+        manual = profile.adaptive || curve != nil ? [:] : Self.dictionary(profile.manual)
+        gains = Self.dictionary(curve.map(EqualizerPresets.summary) ?? saved)
         if preferences?.value.musicClaudeEQEnabled != profile.adaptive { preferences?.value.musicClaudeEQEnabled = profile.adaptive }
+        if !profile.adaptive { engine.stopAdapting() }
         engine.setGains(saved)
         reconcile()
     }
@@ -86,12 +93,8 @@ import IslandCore
     private func preferenceChanged() {
         guard let preferences else { return }
         let adaptive = preferences.value.musicClaudeEQEnabled
-        if presetActive {
-            guard adaptive else { reconcile(); return }
-            presetActive = false
-        }
         if let profile = store.profiles[currentDevice], profile.adaptive != adaptive {
-            store.update(currentDevice) { $0.adaptive = adaptive }
+            store.update(currentDevice) { $0.adaptive = adaptive; $0.preset = nil; $0.presetBands = nil }
             if adaptive { engine.resetAnalysis() }
             if let updated = store.profiles[currentDevice] { apply(updated) }
         } else {
@@ -112,51 +115,62 @@ import IslandCore
     // MARK: Commands from the mixer
 
     func enableAdaptive() {
-        presetActive = false
+        let leavingPreset = preset != nil
+        setPresetState(nil, nil)
         manual = [:]
-        store.update(currentDevice) { $0.adaptive = true }
+        store.update(currentDevice) { $0.adaptive = true; $0.preset = nil; $0.presetBands = nil }
+        if leavingPreset {
+            let learned = store.profiles[currentDevice]?.learned ?? Self.flat
+            gains = Self.dictionary(learned)
+            engine.setGains(learned)
+        }
         preferences?.value.musicClaudeEQEnabled = true
         engine.resetAnalysis()
         reconcile()
     }
 
     func setManual(_ band: MixerBand, _ value: Double) {
-        presetActive = false
         var next = gains
         next[band] = min(12, max(-12, value.rounded()))
         setManual(next)
     }
 
     func resetFlat() {
-        presetActive = false
         setManual(Dictionary(uniqueKeysWithValues: MixerBand.allCases.map { ($0, 0.0) }))
     }
 
     private func setManual(_ next: [MixerBand: Double]) {
+        setPresetState(nil, nil)
         manual = next
         gains = next
         let values = SpectrumBalance.Gains(bass: next[.bass] ?? 0, mid: next[.mid] ?? 0, treble: next[.treble] ?? 0)
-        store.update(currentDevice) { $0.adaptive = false; $0.manual = values }
+        store.update(currentDevice) { $0.adaptive = false; $0.manual = values; $0.preset = nil; $0.presetBands = nil }
         preferences?.value.musicClaudeEQEnabled = false
+        engine.stopAdapting()
         engine.setGains(values)
         reconcile()
     }
 
-    /// A preset of Apple Music takes over: Isla stays flat, and the device's own profile is left alone.
-    func suspendForPreset() {
-        presetActive = true
+    /// Plays through one of Music's curves, applied by Isla's own equalizer.
+    func usePreset(_ name: String, bands: [Double]) {
+        guard bands.count == EqualizerPresets.frequencies.count else { return }
         manual = [:]
-        gains = Dictionary(uniqueKeysWithValues: MixerBand.allCases.map { ($0, 0.0) })
+        gains = Self.dictionary(EqualizerPresets.summary(bands))
+        store.update(currentDevice) { $0.adaptive = false; $0.preset = name; $0.presetBands = bands }
         preferences?.value.musicClaudeEQEnabled = false
-        engine.setGains(.init(bass: 0, mid: 0, treble: 0))
+        engine.stopAdapting()
+        engine.setGains(Self.flat)
+        setPresetState(name, bands)
         reconcile()
     }
 
-    func resumeAfterPreset() {
-        guard presetActive else { return }
-        presetActive = false
-        useCurrentDevice()
+    private func setPresetState(_ name: String?, _ bands: [Double]?) {
+        if preset != name { preset = name }
+        presetBands = bands
+        engine.setPreset(bands)
     }
+
+    private static let flat = SpectrumBalance.Gains(bass: 0, mid: 0, treble: 0)
 
     // MARK: Engine lifecycle
 
@@ -174,7 +188,7 @@ import IslandCore
         let adaptive = value.musicClaudeEQEnabled
         if self.adaptive != adaptive { self.adaptive = adaptive }
         let manualActive = manual.values.contains { $0 != 0 }
-        guard value.musicEnabled, let snapshot = music.state.snapshot, adaptive || manualActive else {
+        guard value.musicEnabled, let snapshot = music.state.snapshot, adaptive || manualActive || preset != nil else {
             stopEngine()
             if !adaptive { status = nil }
             return
@@ -197,7 +211,8 @@ import IslandCore
     }
 
     private func start(bundle: String, key: String) {
-        let initial = SpectrumBalance.Gains(bass: gains[.bass] ?? 0, mid: gains[.mid] ?? 0, treble: gains[.treble] ?? 0)
+        // With a preset the knobs only describe its curve; the engine itself starts flat.
+        let initial = preset != nil ? Self.flat : SpectrumBalance.Gains(bass: gains[.bass] ?? 0, mid: gains[.mid] ?? 0, treble: gains[.treble] ?? 0)
         do {
             try engine.start(bundleID: bundle, initial: initial)
             running = true

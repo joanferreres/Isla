@@ -8,6 +8,7 @@ struct RecordQueuePlaylistButton: View {
     @State private var playlists: [MusicPlaylist]?
     @State private var error: String?
     @State private var starting: String?
+    var studio: RecordPlayerPalette?
     var onStarted: (() -> Void)?
 
     var body: some View {
@@ -60,11 +61,13 @@ struct RecordQueuePlaylistButton: View {
 
     @ViewBuilder private var styledButton: some View {
         let button = Button { isOpen.toggle() } label: {
-            Image(systemName: "music.note.list")
+            Image(systemName: studio == nil ? "music.note.list" : "list.bullet")
                 .frame(minWidth: 24, minHeight: 32)
         }
         .buttonBorderShape(.capsule)
-        if #available(macOS 26.0, *), !reduceTransparency {
+        if let studio {
+            button.buttonStyle(StudioButtonStyle(palette: studio))
+        } else if #available(macOS 26.0, *), !reduceTransparency {
             button.buttonStyle(.glass)
         } else {
             button.buttonStyle(.bordered)

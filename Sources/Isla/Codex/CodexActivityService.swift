@@ -19,6 +19,7 @@ import IslandCore
  var refreshing=false
  var generation=0
  var onCompletion:((TurnCompletion) -> Void)?
+ var onQuestion:((AgentQuestion) -> Void)?
  /// True when another alert has just covered this turn.
  var alreadyAnnounced:((TurnCompletion) -> Bool)?
  var soundEnabled=true
@@ -43,6 +44,9 @@ import IslandCore
  guard enabled,!refreshing else { return };refreshing=true;defer { refreshing=false };let g=generation
  if watchesClaude {
  let finished=await claudeReader.scan();guard enabled,g == generation else { return }
+ // Before the end of the turn, so that one does not alert again.
+ if let question=await claudeReader.takeQuestions().last { onQuestion?(question) }
+ guard enabled,g == generation else { return }
  for completion in finished { announce(completion) }
  }
  if watchesAntigravity {

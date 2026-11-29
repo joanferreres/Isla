@@ -47,16 +47,22 @@ import IslandCore
         XCTAssertTrue(center.pending.isEmpty)
     }
 
-    func testQuestionIsShownAndAnsweredWithNothing() async throws {
-        let path = socketPath(), center = ApprovalCenter()
-        center.listen(path: path)
-        defer { center.stop() }
-        let body = Data(#"{"hook_event_name":"PreToolUse","tool_name":"mcp__ccd_turn__wrap_up","tool_input":{"ask":"¿Sigo?"}}"#.utf8)
-        let answer = await ask(path, payload: body).value
-        XCTAssertEqual(answer, Data())
-        for _ in 0..<200 where center.question == nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(center.question?.text, "¿Sigo?")
-        XCTAssertTrue(center.pending.isEmpty)
+    func testReaderFindsAQuestionInAnOpenSession() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = root.appending(path: "s.jsonl")
+        let line = Data(#"{"type":"assistant","sessionId":"s","message":{"content":[{"type":"tool_use","id":"t","name":"mcp__ccd_turn__wrap_up","input":{"ask":"¿Sigo?"}}]}}"#.utf8 + [10])
+        try line.write(to: log)
+        let reader = ClaudeSessionReader(root: root)
+        _ = await reader.scan()
+        let old = await reader.takeQuestions()
+        XCTAssertTrue(old.isEmpty, "history is not replayed")
+        let handle = try FileHandle(forWritingTo: log)
+        try handle.seekToEnd(); try handle.write(contentsOf: line); try handle.close()
+        _ = await reader.scan()
+        let fresh = await reader.takeQuestions()
+        XCTAssertEqual(fresh.map(\.text), ["¿Sigo?"])
     }
 
     func testQuestionClosesWhenAnsweredAndSilencesItsTurnEnd() async throws {
@@ -64,11 +70,8 @@ import IslandCore
         try Data("{}\n".utf8).write(to: log)
         defer { try? FileManager.default.removeItem(at: log) }
         let center = ApprovalCenter()
-        let body = try JSONSerialization.data(withJSONObject: [
-            "hook_event_name": "PreToolUse", "session_id": "s", "transcript_path": log.path,
-            "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": ["ask": "¿Sigo?"],
-        ])
-        center.show(try XCTUnwrap(AgentQuestion(payload: body, source: .claude)))
+        let line = Data(#"{"type":"assistant","sessionId":"s","message":{"content":[{"type":"tool_use","id":"t","name":"mcp__ccd_turn__wrap_up","input":{"ask":"¿Sigo?"}}]}}"#.utf8)
+        center.show(try XCTUnwrap(AgentQuestion(transcriptLine: line, transcript: log)))
         XCTAssertFalse(center.consumeAnnounced(session: "other"))
         XCTAssertTrue(center.consumeAnnounced(session: "s"))
         XCTAssertFalse(center.consumeAnnounced(session: "s"))
@@ -79,6 +82,33 @@ import IslandCore
         try handle.close()
         for _ in 0..<300 where center.question != nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNil(center.question)
+    }
+
+    func testAnswerFromTheCardReachesTheHook() async throws {
+        let path = socketPath(), center = ApprovalCenter()
+        center.listen(path: path)
+        defer { center.stop() }
+        let body = Data(#"{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"¿Cuál?","options":[{"label":"A"},{"label":"B"}]}]}}"#.utf8)
+        let hook = ask(path, payload: body)
+        for _ in 0..<200 where center.question == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let question = try XCTUnwrap(center.question)
+        center.answer(question, with: "B")
+        let answer = await hook.value
+        XCTAssertEqual(answer, question.hookOutput(answer: "B"))
+        XCTAssertNil(center.question)
+    }
+
+    func testAnswerIsPressedInTheAppAndFailureIsExplained() async throws {
+        let center = ApprovalCenter()
+        let question = AgentQuestion(source: .claude, text: "¿Sigo?", options: ["Sí"])
+        for (outcome, stays) in [(ClaudeAnswerer.Outcome.notFound, true), (.noPermission, true), (.pressed, false)] {
+            center.pressAnswer = { _, _ in outcome }
+            center.show(question)
+            center.answer(question, with: "Sí")
+            for _ in 0..<100 where center.answering { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(center.question != nil, stays)
+            XCTAssertEqual(center.answerProblem != nil, stays)
+        }
     }
 
     func testOnlyKnownSpeakersGetTheSpeakerCurve() {

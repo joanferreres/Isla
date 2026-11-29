@@ -6,25 +6,17 @@ struct RecordPlayerMixer: View {
     @ObservedObject var preferences: PreferencesStore
     let palette: RecordPlayerPalette
     let active: Bool
+    var studio = false
+    var volumeNudge = RecordPlayerPresentation.VolumeNudge()
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject private var eq = AdaptiveEQController.shared
-    /// Apple Music's own factory presets (driven through Music's equalizer window).
-    @State private var equalizer = MusicEqualizer()
-    @State private var presets: [String] = []
-    @State private var selectedPreset: String?
-    @State private var presetMode = false
-    @State private var presetGains: [MixerBand: Double] = [:]
-    @State private var showAccess = false
-    @State private var offeredAccess = false
-    @State private var presetError: String?
+    /// Presets the user made in Music, beyond the factory ones.
+    @State private var ownPresets: [String: [Double]] = [:]
     @State private var volume: Int?
     @State private var confirmedVolume: Int?
     @State private var volumeRequest: Int?
     @State private var volumeError: String?
-
-    private var supportsPresets: Bool { music.state.snapshot?.source != .spotify }
-    private var displayGains: [MixerBand: Double] { presetMode ? presetGains : eq.gains }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -36,7 +28,7 @@ struct RecordPlayerMixer: View {
             HStack(spacing: 15) {
                 VStack(spacing: 7) {
                     ForEach(MixerBand.allCases, id: \.self) { band in
-                        EQKnob(title: band.title, gain: displayGains[band], accent: palette.accent) { value in
+                        EQKnob(title: band.title, gain: eq.gains[band], accent: palette.accent, showsValueArc: studio) { value in
                             adjust(value, band: band)
                         }
                         .disabled(!active)
@@ -45,7 +37,7 @@ struct RecordPlayerMixer: View {
                 volumeFader
             }
             .fixedSize(horizontal: false, vertical: true)
-            if !presetMode, let status = eq.status {
+            if let status = eq.status {
                 Text(status)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -54,25 +46,20 @@ struct RecordPlayerMixer: View {
             if let volumeError {
                 Text(volumeError).font(.caption2).foregroundStyle(.secondary)
             }
-            if let presetError {
-                Text(presetError).font(.caption2).foregroundStyle(.secondary)
-            }
         }
         .padding(.horizontal, 10)
-        .alert("Controlar el ecualizador de Música", isPresented: $showAccess) {
-            Button("Abrir Accesibilidad") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            Button("Ahora no", role: .cancel) {}
-        } message: {
-            Text(MusicEqualizer.Failure.access.localizedDescription)
+        .padding(.vertical, studio ? 22 : 0)
+        .padding(.horizontal, studio ? 4 : 0)
+        .background {
+            if studio { RoundedRectangle(cornerRadius: 44, style: .continuous).fill(palette.panel) }
         }
-        .task(id: "\(active)|\(supportsPresets)|\(music.sourceTitle)") {
+        .onChange(of: volumeNudge) { _, nudge in
+            if let volume { setVolume(volume + nudge.delta) }
+        }
+        .task(id: "\(active)|\(music.sourceTitle)") {
             guard active else { return }
             await readVolume()
-            if supportsPresets { await loadPresets() } else { presetMode = false; selectedPreset = nil }
+            if music.state.snapshot?.source == .appleMusic { ownPresets = (try? await MusicPresets.own()) ?? [:] }
         }
         .task(id: volumeRequest) {
             guard let target = volumeRequest else { return }
@@ -96,18 +83,22 @@ struct RecordPlayerMixer: View {
 
     @ViewBuilder private var presetMenu: some View {
         let adaptive = preferences.value.musicClaudeEQEnabled
-        let label = presetMode ? (selectedPreset ?? "Preset") : (adaptive ? "Adaptative" : "Manual")
+        let label = adaptive ? "Adaptative" : eq.preset ?? "Manual"
         let menu = Menu {
-            Button("Adaptative") { chooseAdaptive() }
-            if supportsPresets, !presets.isEmpty {
+            Button("Adaptative") { eq.enableAdaptive() }
+            Divider()
+            ForEach(EqualizerPresets.names, id: \.self) { name in
+                Button(name) { if let bands = EqualizerPresets.bands(name) { eq.usePreset(name, bands: bands) } }
+            }
+            if !ownPresets.isEmpty {
                 Divider()
-                ForEach(presets, id: \.self) { name in
-                    Button(name) { applyPreset(name) }
+                ForEach(ownPresets.keys.sorted(), id: \.self) { name in
+                    Button(name) { if let bands = ownPresets[name] { eq.usePreset(name, bands: bands) } }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: adaptive && !presetMode ? "waveform.path" : "slider.horizontal.3")
+                Image(systemName: adaptive ? "waveform.path" : "slider.horizontal.3")
                 Text(label).lineLimit(1)
             }
             .font(.caption.weight(.medium))
@@ -126,7 +117,6 @@ struct RecordPlayerMixer: View {
 
     @ViewBuilder private var resetButton: some View {
         let button = Button {
-            leavePreset()
             eq.resetFlat()
         } label: {
             Image(systemName: "arrow.counterclockwise")
@@ -164,6 +154,12 @@ struct RecordPlayerMixer: View {
                     Capsule().fill(.black.opacity(0.85))
                         .strokeBorder(palette.metal.opacity(0.3), lineWidth: 1)
                         .frame(width: 9)
+                    if studio, volume != nil {
+                        Capsule().fill(palette.accent)
+                            .frame(width: 5, height: max(5, travel * level))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .padding(.bottom, inset)
+                    }
                     RoundedRectangle(cornerRadius: 3)
                         .fill(.linearGradient(colors: [palette.metal, palette.vinyl], startPoint: .top, endPoint: .bottom))
                         .strokeBorder(palette.metal.opacity(0.6), lineWidth: 1)
@@ -224,57 +220,6 @@ struct RecordPlayerMixer: View {
 
     private func adjust(_ target: Double, band: MixerBand) {
         guard active else { return }
-        leavePreset()
         eq.setManual(band, target)
-    }
-
-    private func chooseAdaptive() {
-        leavePreset()
-        eq.enableAdaptive()
-    }
-
-    /// Leaving an Apple Music preset puts Music's own EQ flat so it never stacks with Isla's.
-    private func leavePreset() {
-        guard presetMode else { return }
-        presetMode = false
-        selectedPreset = nil
-        Task { _ = try? await equalizer.reset() }
-    }
-
-    private func applyPreset(_ name: String) {
-        guard active else { return }
-        eq.suspendForPreset()
-        presetMode = true
-        selectedPreset = name
-        presetError = nil
-        Task {
-            do {
-                await equalizer.invalidatePendingWrites()
-                presetGains = try await equalizer.selectPreset(name)
-            } catch {
-                let failure = (error as? MusicEqualizer.Failure) ?? .unresponsive
-                presetMode = false
-                selectedPreset = nil
-                eq.resumeAfterPreset()
-                presetError = failure.localizedDescription
-                if failure == .access, !offeredAccess {
-                    offeredAccess = true
-                    showAccess = true
-                }
-            }
-        }
-    }
-
-    private func loadPresets() async {
-        do {
-            let names = try await equalizer.presetNames()
-            guard !Task.isCancelled else { return }
-            presets = names
-        } catch {
-            if !Task.isCancelled, let failure = error as? MusicEqualizer.Failure, failure == .access, !offeredAccess {
-                offeredAccess = true
-                showAccess = true
-            }
-        }
     }
 }
