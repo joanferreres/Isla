@@ -31,9 +31,10 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  @ObservedObject var updates:AppUpdateService
  @ObservedObject var store:PreferencesStore
  var previewApproval:() -> Void={}
+ var previewUsageAlert:() -> Void={}
  @State private var page:SettingsPage
- init(calendar:CalendarService,music:AppleMusicService,usage:CodexUsageService,activity:CodexActivityService,screenshots:ScreenshotService,lid:LidEffectController,updates:AppUpdateService,store:PreferencesStore,page:SettingsPage = .general,previewApproval:@escaping () -> Void={}) {
-  self.previewApproval=previewApproval
+ init(calendar:CalendarService,music:AppleMusicService,usage:CodexUsageService,activity:CodexActivityService,screenshots:ScreenshotService,lid:LidEffectController,updates:AppUpdateService,store:PreferencesStore,page:SettingsPage = .general,previewApproval:@escaping () -> Void={},previewUsageAlert:@escaping () -> Void={}) {
+  self.previewApproval=previewApproval;self.previewUsageAlert=previewUsageAlert
   self.calendar=calendar;self.music=music;self.usage=usage;self.activity=activity;self.screenshots=screenshots;self.lid=lid;self.updates=updates;self.store=store
   _page=State(initialValue:page)
  }
@@ -110,6 +111,7 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  Text("El EQ Adaptative analiza el audio de la app en tu Mac (sin API ni coste) y ajusta graves, medios y agudos según la salida: auriculares, AirPods o altavoces. Isla procesa el sonido ella misma, así que funciona igual con Spotify y Apple Music sin tocar sus ajustes. Pide permiso de captura de audio la primera vez. Las playlists y el cambiador de discos de Spotify necesitan conectar tu cuenta (más abajo).").font(.caption).foregroundStyle(.secondary)
  SpotifySetupView()
  } header: { Label("Música y EQ",systemImage:"music.note") }
+ SoundProfilesSettings()
  Section {
  if let error=calendar.error { Text(error).font(.caption).foregroundStyle(.orange) }
  if calendar.enabled {
@@ -165,6 +167,9 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  Text("El botón junto a la chincheta alterna entre sonido y borde, solo borde o ningún aviso. La elección se guarda automáticamente.").font(.caption).foregroundStyle(.secondary)
  HStack { Text("Probar aviso");Spacer();AlertTestButtons(enabled:store.value.aiVisualEnabled) { activity.previewNotification(source:$0) } }
  Text("El borde de color resalta la isla al terminar y se desvanece: verde para Codex, naranja para Claude, morado para Cursor y azul para Antigravity. Sin avisos también oculta el mensaje de finalización.").font(.caption).foregroundStyle(.secondary)
+ Toggle("Avisar de los límites de uso",isOn:$store.value.usageAlertsEnabled).disabled(!store.value.aiVisualEnabled)
+ Button("Probar aviso de límite",action:previewUsageAlert).disabled(!store.value.aiVisualEnabled || !store.value.usageAlertsEnabled)
+ Text("Avisa al llegar al 80 % y al 95 %, y si el gasto se dispara respecto al ritmo que aguantaría hasta el reinicio. Codex se consulta cada 5 minutos; Claude y Cursor, cada 15, así que un pico puede tardar ese tiempo en verse.").font(.caption).foregroundStyle(.secondary)
  Text("Ocultar Codex de Inicio conserva sus avisos y estadísticas si sigue conectado.").font(.caption).foregroundStyle(.secondary)
  } header: { Label("Avisos",systemImage:"bell") }
  ApprovalSettings(preview:previewApproval,enabled:store.value.aiVisualEnabled)

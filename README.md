@@ -46,13 +46,15 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 
 - En **Ajustes → Módulos → Funciones**: música con fuente automática / Apple Music / Spotify, **EQ Adaptative**, Calendario, bandeja de archivos, tocadiscos en el escritorio y efecto de tapa.
 - En el tocadiscos, el menú de estilo incluye **Adaptative** (respeta el interruptor de EQ Adaptative) y, en Apple Music, sus presets.
-- Detecta la salida (AirPods, auriculares o altavoces del Mac) y adapta la curva al cambiar de dispositivo.
+- Detecta la salida (AirPods, auriculares, altavoces) y adapta la curva al cambiar de dispositivo.
+- **Perfiles de sonido**: cada dispositivo recuerda su modo y sus graves, medios y agudos (**Ajustes → Módulos → Perfiles de sonido**).
 - Isla procesa el sonido ella misma (captura el audio de la app y lo reproduce ecualizado), así que no toca los Ajustes de Spotify ni necesita Accesibilidad para el EQ. La primera vez macOS pide permiso de **captura de audio**.
 
 ### Calendario, IA, archivos y tapa
 
 - Calendario del día, recordatorio previo al próximo evento.
 - Límites de Codex, Cursor, Claude y Antigravity (cuota por modelo, solo lectura local) en Inicio, con aviso azul al terminar un turno de Antigravity. Una cuenta conectada se mantiene visible; si la consulta falla muestra el último dato en gris.
+- Avisos de límite de IA al 80 % y al 95 %, aviso si el gasto se dispara y previsión de cuándo se agota (**Ajustes → IA → Avisos**).
 - Permisos desde el notch (opcional): activa en **Ajustes → IA → Permisos** y aprueba o deniega lo que pidan Claude Code o Codex; también puede mostrar las preguntas de Claude. Se instala como enganche en `~/.claude/settings.json` / `~/.codex/hooks.json` (en Codex hay que autorizarlo con `/hooks`). Solo aparece si el modo de la sesión pide permiso. No funciona en Cowork ni con Cursor o Antigravity.
 - Bandeja de archivos y AirDrop desde el notch.
 - Efecto opcional al cerrar la tapa (MacBook con sensor).
@@ -131,7 +133,7 @@ Isla muestra el uso de tus límites y avisa cuando una tarea de IA termina. **No
 
 1. Inicia sesión en la app correspondiente (**Cursor**, **Claude** de escritorio, o `claude auth login` en Claude Code) y úsala al menos una vez.
 2. En Isla: **Ajustes → IA**, activa **Conectar Cursor** / **Conectar Claude** y pulsa **Actualizar** (para Claude, «Permitir acceso a Claude»).
-3. macOS pedirá acceso al **llavero** («Cursor Safe Storage», «Claude Safe Storage» o «Claude Code-credentials»). Pulsa **Permitir** (o **Permitir siempre** para que no vuelva a preguntar).
+3. macOS pedirá acceso al **llavero** («Cursor Safe Storage», «Claude Safe Storage» o «Claude Code-credentials»). Pulsa **Permitir siempre**. macOS lo vuelve a pedir una vez tras cada actualización de Isla.
 4. Activa **Mostrar … en Inicio** para verlo en el notch.
 
 Una cuenta conectada se queda en el notch aunque falle la consulta: muestra «Sin datos» o el último valor en gris («antiguo») y el motivo en Ajustes → IA. Si el dato aparece antiguo, abre la app de la cuenta (Cursor / Claude) para renovar su sesión y pulsa **Actualizar**. Si Claude sigue fallando, ejecuta `claude auth login`. Más ayuda en [Solución de problemas](docs/PROBLEMAS.md).
@@ -144,7 +146,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.86**.
+**Isla 0.8.87**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

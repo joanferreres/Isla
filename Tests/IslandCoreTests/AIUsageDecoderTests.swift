@@ -43,6 +43,9 @@ final class AIUsageDecoderTests:XCTestCase {
  XCTAssertEqual(snapshot.windows[0].usedPercent,75,accuracy:0.01)
  XCTAssertNotNil(snapshot.windows[0].resetsAt)
  XCTAssertEqual(snapshot.windows[1].usedPercent,0)
+ // An old cache keeps no expired window: what was spent since its reset is unknown.
+ let old=try AIUsageDecoder.decode(json,provider:.antigravity,fetchedAt:Date().addingTimeInterval(-3*86400))
+ XCTAssertEqual(old.windows.map(\.id),["Gemini 3.1 Pro (High)"])
  XCTAssertThrowsError(try AIUsageDecoder.decode(Data(#"{"userStatusProtoBinaryBase64":""}"#.utf8),provider:.antigravity,fetchedAt:Date()))
  }
  func testLegacyPreferencesIncludeNewProviders() throws {

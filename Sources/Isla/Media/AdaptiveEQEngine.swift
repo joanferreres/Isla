@@ -118,6 +118,9 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
     private(set) var isRunning = false
+    private var formatListener: AudioObjectPropertyListenerBlock?
+    /// Called on the main queue when the captured audio changes sample rate.
+    var onFormatChange: (@Sendable () -> Void)?
 
     init() {
         let bands = eq.bands
@@ -184,13 +187,29 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     }
 
     private func startPipeline(description: CATapDescription, initial: SpectrumBalance.Gains) throws {
-        var formatAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioTapPropertyFormat,
-            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var format = AudioStreamBasicDescription()
-        var formatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        guard AudioObjectGetPropertyData(tapID, &formatAddress, 0, nil, &formatSize, &format) == noErr,
-              format.mSampleRate > 0 else { throw Failure.unsupported("formato") }
+        var uidRef: Unmanaged<CFString>?
+        let outputUID = Self.defaultOutputUID(&uidRef)
+        var aggregate: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "Isla Adaptive EQ",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: [["uid": description.uuid.uuidString, "drift": true]],
+        ]
+        if let outputUID {
+            aggregate[kAudioAggregateDeviceMainSubDeviceKey] = outputUID
+            aggregate[kAudioAggregateDeviceSubDeviceListKey] = [[kAudioSubDeviceUIDKey: outputUID]]
+        }
+        var newDevice = AudioObjectID(kAudioObjectUnknown)
+        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &newDevice) == noErr else {
+            throw Failure.unsupported("dispositivo")
+        }
+        deviceID = newDevice
+
+        // Only now: joining the output device can change the tap's rate (48 kHz → 44.1 kHz on Bluetooth).
+        // Reading it earlier played everything at the wrong speed, with dropouts.
+        guard let format = Self.tapFormat(tapID) else { throw Failure.unsupported("formato") }
         let sampleRate = format.mSampleRate
         let channels = max(1, Int(format.mChannelsPerFrame))
         let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
@@ -231,32 +250,26 @@ final class AdaptiveEQEngine: @unchecked Sendable {
             try? self.engine.start()
         }
 
-        var uidRef: Unmanaged<CFString>?
-        let outputUID = Self.defaultOutputUID(&uidRef)
-        var aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Isla Adaptive EQ",
-            kAudioAggregateDeviceUIDKey: UUID().uuidString,
-            kAudioAggregateDeviceIsPrivateKey: true,
-            kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceTapAutoStartKey: true,
-            kAudioAggregateDeviceTapListKey: [["uid": description.uuid.uuidString, "drift": true]],
-        ]
-        if let outputUID {
-            aggregate[kAudioAggregateDeviceMainSubDeviceKey] = outputUID
-            aggregate[kAudioAggregateDeviceSubDeviceListKey] = [[kAudioSubDeviceUIDKey: outputUID]]
+        // Wrong again if the device switches rate later (Bluetooth profile change): ask to be restarted.
+        let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self, self.isRunning, Self.tapFormat(self.tapID)?.mSampleRate != sampleRate else { return }
+            self.onFormatChange?()
         }
-        var newDevice = AudioObjectID(kAudioObjectUnknown)
-        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &newDevice) == noErr else {
-            throw Failure.unsupported("dispositivo")
-        }
-        deviceID = newDevice
+        // The tap does not announce its own change; the aggregate device does.
+        var changeAddress = Self.sampleRateAddress
+        if AudioObjectAddPropertyListenerBlock(deviceID, &changeAddress, .main, changed) == noErr { formatListener = changed }
+        Self.log.info("EQ format: \(sampleRate, privacy: .public) Hz, \(channels, privacy: .public) channels")
 
         let analysis = analysisRing
         let queue = DispatchQueue(label: "isla.eq.io", qos: .userInteractive)
         var newProc: AudioDeviceIOProcID?
         let status = AudioDeviceCreateIOProcIDWithBlock(&newProc, deviceID, queue) { _, input, _, _, _ in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
-            guard let first = buffers.first, let data = first.mData else { return }
+            // The tap's streams come after the device's own inputs (a headset microphone, for example).
+            let tapStart = buffers.count - (interleaved ? 1 : channels)
+            guard tapStart >= 0, buffers.count > tapStart else { return }
+            let first = buffers[tapStart]
+            guard let data = first.mData else { return }
             let floats = data.assumingMemoryBound(to: Float.self)
             if interleaved {
                 let frames = Int(first.mDataByteSize) / MemoryLayout<Float>.size / channels
@@ -274,7 +287,7 @@ final class AdaptiveEQEngine: @unchecked Sendable {
                     ring.write(stereo, frames: frames)
                     analysis.write(stereo, frames: frames)
                 }
-            } else if buffers.count >= 2, let rightData = buffers[1].mData {
+            } else if let rightData = buffers[channels > 1 ? tapStart + 1 : tapStart].mData {
                 let frames = Int(first.mDataByteSize) / MemoryLayout<Float>.size
                 let right = rightData.assumingMemoryBound(to: Float.self)
                 var stereo = [Float](repeating: 0, count: frames * 2)
@@ -303,6 +316,11 @@ final class AdaptiveEQEngine: @unchecked Sendable {
             AudioDeviceDestroyIOProcID(deviceID, procID)
         }
         procID = nil
+        if let formatListener, deviceID != kAudioObjectUnknown {
+            var address = Self.sampleRateAddress
+            AudioObjectRemovePropertyListenerBlock(deviceID, &address, .main, formatListener)
+        }
+        formatListener = nil
         if deviceID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(deviceID) }
         deviceID = AudioObjectID(kAudioObjectUnknown)
         // Destroying the tap hands the app's own audio straight back.
@@ -341,6 +359,22 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     }
 
     // MARK: Core Audio helpers
+
+    private static let sampleRateAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyNominalSampleRate,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+
+    private static let tapFormatAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioTapPropertyFormat,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+
+    private static func tapFormat(_ tap: AudioObjectID) -> AudioStreamBasicDescription? {
+        var address = tapFormatAddress
+        var format = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &format) == noErr, format.mSampleRate > 0 else { return nil }
+        return format
+    }
 
     /// Audio-HAL process objects belonging to the app (main process and helpers).
     private static func audioProcesses(bundleID: String) -> [AudioObjectID] {

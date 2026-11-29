@@ -1,4 +1,5 @@
 import XCTest
+import CoreAudio
 import IslandCore
 @testable import Isla
 
@@ -56,6 +57,50 @@ import IslandCore
         for _ in 0..<200 where center.question == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(center.question?.text, "¿Sigo?")
         XCTAssertTrue(center.pending.isEmpty)
+    }
+
+    func testQuestionClosesWhenAnsweredAndSilencesItsTurnEnd() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        try Data("{}\n".utf8).write(to: log)
+        defer { try? FileManager.default.removeItem(at: log) }
+        let center = ApprovalCenter()
+        let body = try JSONSerialization.data(withJSONObject: [
+            "hook_event_name": "PreToolUse", "session_id": "s", "transcript_path": log.path,
+            "tool_name": "mcp__ccd_turn__wrap_up", "tool_input": ["ask": "¿Sigo?"],
+        ])
+        center.show(try XCTUnwrap(AgentQuestion(payload: body, source: .claude)))
+        XCTAssertFalse(center.consumeAnnounced(session: "other"))
+        XCTAssertTrue(center.consumeAnnounced(session: "s"))
+        XCTAssertFalse(center.consumeAnnounced(session: "s"))
+        try await Task.sleep(for: .milliseconds(300))
+        let handle = try FileHandle(forWritingTo: log)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"type":"user","message":{"content":"sí"}}"#.utf8 + [10]))
+        try handle.close()
+        for _ in 0..<300 where center.question != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(center.question)
+    }
+
+    func testOnlyKnownSpeakersGetTheSpeakerCurve() {
+        let bt = kAudioDeviceTransportTypeBluetooth
+        XCTAssertEqual(MusicAudioOutput.classify(name: "BOOM 3", transport: bt), .bluetoothSpeaker)
+        XCTAssertEqual(MusicAudioOutput.classify(name: "WH-1000XM5", transport: bt), .bluetooth)
+        XCTAssertEqual(MusicAudioOutput.classify(name: "AirPods de Joan", transport: bt), .airPods)
+        XCTAssertEqual(MusicAudioOutput.classify(name: "MacBook Pro Speakers", transport: kAudioDeviceTransportTypeBuiltIn), .builtInSpeakers)
+    }
+
+    func testAntigravityWatchesBothFoldersAndAlertsOnce() async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let roots = ["a", "b"].map { base.appending(path: $0) }
+        for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: base) }
+        func write(_ size: Int) throws { for root in roots { try Data(count: size).write(to: root.appending(path: "c.pb")) } }
+        let reader = AntigravitySessionReader(roots: roots), start = Date()
+        try write(1); _ = await reader.scan(now: start)
+        try write(2); _ = await reader.scan(now: start.addingTimeInterval(2))
+        try write(3); _ = await reader.scan(now: start.addingTimeInterval(4))
+        let done = await reader.scan(now: start.addingTimeInterval(20))
+        XCTAssertEqual(done.count, 1)
     }
 
     func testNoServerMeansNoAnswer() {

@@ -31,5 +31,8 @@ import Combine
  if let controller=controllers[id] { controller.show() } else { let c=NotchWindowController(screen:screen,preferences:preferences,local:local,music:music,calendar:calendar,activity:activity,usage:usage,statistics:statistics,showRecordPlayer:showRecordPlayer,settings:settings); controllers[id]=c; c.show() }
  }
  }
- func open() { (controllers.values.first(where:{$0.layout?.metrics.frame.contains(NSEvent.mouseLocation) == true}) ?? controllers.values.first)?.model.enter() }
+ func open(section:String?=nil) {
+ let model=(controllers.values.first(where:{$0.layout?.metrics.frame.contains(NSEvent.mouseLocation) == true}) ?? controllers.values.first)?.model
+ if let section { model?.section=section };model?.enter()
+ }
 }

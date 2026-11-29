@@ -110,6 +110,7 @@ import IslandCore
 }
 @MainActor struct AIAccountDetail:View {
  @ObservedObject var service:AIUsageService
+ @ObservedObject private var alerts=UsageAlertService.shared
  var body:some View {
  ScrollView {
  VStack(alignment:.leading,spacing:10) {
@@ -124,6 +125,7 @@ import IslandCore
  HStack { Text(service.provider.label(window.id)).lineLimit(1);Spacer();Text("\(Int(window.remainingPercent)) % restante").monospacedDigit() }
  ProgressView(value:max(0,min(1,window.usedFraction))).tint(service.isStale() ? .gray : .mint)
  if let reset=window.resetsAt { Text("Reinicio: \(reset.formatted(date:.abbreviated,time:.shortened))").font(.caption2).foregroundStyle(.secondary) }
+ if !service.isStale(),let source=AlertSource(rawValue:service.provider.rawValue),let forecast=alerts.forecast(source,window:window.id) { Text(forecast).font(.caption2).foregroundStyle(.orange) }
  }
  } }
  Text("\(service.isStale() ? "Dato antiguo · " : "")Actualizado \(snapshot.fetchedAt.formatted(date:.omitted,time:.shortened))").font(.caption2).foregroundStyle(.secondary)

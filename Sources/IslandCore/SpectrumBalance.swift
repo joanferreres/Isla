@@ -16,7 +16,7 @@ public final class SpectrumBalance: @unchecked Sendable {
     }
 
     /// Suggested gains in dB, one per mixer band.
-    public struct Gains: Sendable, Equatable {
+    public struct Gains: Codable, Sendable, Equatable {
         public var bass: Double
         public var mid: Double
         public var treble: Double

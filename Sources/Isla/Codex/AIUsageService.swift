@@ -312,7 +312,7 @@ actor AICredentialReader {
         let value = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? Date()
         do { return try AntigravityUsageDecoder.decodeAuthStatus(value, fetchedAt: modified) }
-        catch { throw MusicFailure(message: "Antigravity aún no ha guardado sus límites. Ábrelo y usa un modelo una vez.") }
+        catch { throw MusicFailure(message: "Antigravity no tiene límites recientes guardados en este Mac (último dato: \(modified.formatted(date: .abbreviated, time: .omitted))).") }
     }
 
     /// Opens another app's SQLite file without taking a lock on it. `immutable=1` lets us read while
@@ -685,10 +685,12 @@ actor AICredentialReader {
                 return
             }
             // Cursor may need one keychain prompt for «Cursor Safe Storage»; Claude may need «Claude Code-credentials».
-            // First time ever (no cached key yet) ask once on our own, so the user does not have to find the button.
-            let promptKey = "aiKeychainAutoPrompted.\(provider.rawValue)"
-            let autoPrompt = !interactive && !UserDefaults.standard.bool(forKey: promptKey)
-            if autoPrompt { UserDefaults.standard.set(true, forKey: promptKey) }
+            // macOS ties the keychain permission to the exact build (Isla has no Team ID), so every update loses it.
+            // Ask once per build on our own; otherwise limits would silently stop updating.
+            let promptKey = "aiKeychainPromptedBuild.\(provider.rawValue)"
+            let build = Self.buildStamp
+            let autoPrompt = !interactive && UserDefaults.standard.string(forKey: promptKey) != build
+            if autoPrompt { UserDefaults.standard.set(build, forKey: promptKey) }
             let mayAsk = interactive || autoPrompt
             if mayAsk, provider == .claude {
                 accessRequested = true
@@ -728,6 +730,11 @@ actor AICredentialReader {
             stale = false
         } catch {
             guard enabled, g == generation, !Task.isCancelled else { return }
+            if provider == .antigravity {
+                // An old cache says nothing about today's quota: better no number than a wrong one.
+                snapshot = nil
+                UserDefaults.standard.removeObject(forKey: "aiUsageSnapshot.\(provider.rawValue)")
+            }
             if provider == .claude, let local = await reader.claudeDesktopHistory(),
                snapshot.map({ local.fetchedAt > $0.fetchedAt }) ?? true {
                 snapshot = local
@@ -744,6 +751,14 @@ actor AICredentialReader {
     func isStale(at date: Date = Date()) -> Bool {
         stale || (snapshot.map { date.timeIntervalSince($0.fetchedAt) > 1800 } ?? false)
     }
+
+    /// Identifies this exact copy of the app: a reinstall with the same version number also loses the permission.
+    private static let buildStamp: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        let date = Bundle.main.executableURL
+            .flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        return "\(version)-\(Int(date?.timeIntervalSince1970 ?? 0))"
+    }()
 
     private func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
         var request = request

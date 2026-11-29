@@ -57,9 +57,24 @@ public struct AgentQuestion: Sendable, Equatable, Identifiable {
     public let source: AlertSource
     public let text: String
     public let options: [String]
+    public private(set) var session = ""
+    public private(set) var transcript: URL?
+    /// Set when the answer is a tool result; nil when it is the user's next message.
+    public private(set) var toolUseID: String?
 
     public init(source: AlertSource, text: String, options: [String]) {
         self.source = source; self.text = text; self.options = options
+    }
+
+    /// Whether a new transcript line shows that the question is no longer waiting.
+    public func isAnswered(by line: Data) -> Bool {
+        guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              row["type"] as? String == "user", row["isSidechain"] as? Bool != true, row["isMeta"] as? Bool != true,
+              let content = (row["message"] as? [String: Any])?["content"] else { return false }
+        let blocks = content as? [[String: Any]] ?? []
+        let results = blocks.filter { $0["type"] as? String == "tool_result" }
+        if let toolUseID { return results.contains { $0["tool_use_id"] as? String == toolUseID } }
+        return results.isEmpty
     }
 
     public init?(payload: Data, source: AlertSource) {
@@ -80,6 +95,9 @@ public struct AgentQuestion: Sendable, Equatable, Identifiable {
         } else {
             return nil
         }
+        session = root["session_id"] as? String ?? ""
+        if let path = root["transcript_path"] as? String, path.hasSuffix(".jsonl") { transcript = URL(fileURLWithPath: path) }
+        if tool == "AskUserQuestion" { toolUseID = root["tool_use_id"] as? String }
     }
 }
 

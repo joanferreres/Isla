@@ -8,6 +8,7 @@ enum MusicAudioOutputKind: String, Sendable, Equatable {
     case airPods
     case headphones
     case bluetooth
+    case bluetoothSpeaker
     case other
 }
 
@@ -21,7 +22,7 @@ struct MusicAudioOutput: Equatable, Sendable {
         case .builtInSpeakers: "Altavoces"
         case .airPods: "AirPods"
         case .headphones: "Auriculares"
-        case .bluetooth, .other: name.isEmpty ? "Salida" : name
+        case .bluetooth, .bluetoothSpeaker, .other: name.isEmpty ? "Salida" : name
         }
     }
 
@@ -46,29 +47,31 @@ struct MusicAudioOutput: Equatable, Sendable {
         let name = read(device, kAudioObjectPropertyName, into: &nameRef)
             ? (nameRef?.takeRetainedValue() as String? ?? "Salida")
             : "Salida"
-        let lowered = name.lowercased()
         // Do not query kAudioDevicePropertyDataSourceNameForID — on some macOS
         // builds / devices CoreAudio's HAL SIGSEGVs inside GetPropertyData, and
         // that killed Isla the moment the turntable mixer appeared.
 
-        let kind: MusicAudioOutputKind
-        if looksLikeAirPods(lowered) {
-            kind = .airPods
-        } else if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE {
-            kind = looksLikeHeadphones(lowered) ? .headphones : .bluetooth
-        } else if transport == kAudioDeviceTransportTypeBuiltIn
-                    || lowered.contains("macbook")
-                    || lowered.contains("imac")
-                    || lowered.contains("speaker")
-                    || lowered.contains("altavoz") {
-            kind = looksLikeHeadphones(lowered) ? .headphones : .builtInSpeakers
-        } else if looksLikeHeadphones(lowered) {
-            kind = .headphones
-        } else {
-            kind = .other
-        }
+        return Self(kind: classify(name: name, transport: transport), name: name, uid: uid)
+    }
 
-        return Self(kind: kind, name: name, uid: uid)
+    static func classify(name: String, transport: UInt32) -> MusicAudioOutputKind {
+        let lowered = name.lowercased()
+        if looksLikeAirPods(lowered) { return .airPods }
+        if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE {
+            if looksLikeHeadphones(lowered) { return .headphones }
+            // Bluetooth does not say reliably what it is (a UE Boom reports itself as headphones), so only
+            // names known to be speakers get the speaker curve.
+            return looksLikeBluetoothSpeaker(lowered) ? .bluetoothSpeaker : .bluetooth
+        }
+        if looksLikeHeadphones(lowered) { return .headphones }
+        if transport == kAudioDeviceTransportTypeBuiltIn
+            || ["macbook", "imac", "speaker", "altavoz"].contains(where: lowered.contains) { return .builtInSpeakers }
+        return .other
+    }
+
+    private static func looksLikeBluetoothSpeaker(_ text: String) -> Bool {
+        ["boom", "speaker", "altavoz", "soundlink", "jbl flip", "jbl charge", "jbl xtreme", "jbl go", "srs-"]
+            .contains(where: text.contains)
     }
 
     /// How the playback device shifts the target curve (dB): AirPods and headphones already
@@ -76,9 +79,9 @@ struct MusicAudioOutput: Equatable, Sendable {
     var eqBias: SpectrumBalance.Gains {
         switch kind {
         case .airPods: .init(bass: -2, mid: 1, treble: -1)
-        case .headphones: .init(bass: -1, mid: 0, treble: 0)
+        case .headphones, .bluetooth: .init(bass: -1, mid: 0, treble: 0)
         // Portable Bluetooth speakers (UE Boom…) already boost the low end and get muddy.
-        case .bluetooth: .init(bass: -2, mid: 0, treble: 1)
+        case .bluetoothSpeaker: .init(bass: -2, mid: 0, treble: 1)
         case .builtInSpeakers: .init(bass: 1, mid: 0, treble: 0)
         case .other: .init(bass: 0, mid: 0, treble: 0)
         }

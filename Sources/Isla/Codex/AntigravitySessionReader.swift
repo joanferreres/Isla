@@ -16,17 +16,19 @@ actor AntigravitySessionReader {
     static let quietPeriod: TimeInterval = 8
     private var states: [String: State] = [:]
     private var started = false
-    private let root: URL
+    private let roots: [URL]
 
-    init(root: URL? = nil) {
-        self.root = root ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity/conversations")
+    /// The Antigravity app and Antigravity IDE keep separate folders.
+    init(roots: [URL]? = nil) {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        self.roots = roots ?? ["antigravity", "antigravity-ide"].map { home.appendingPathComponent(".gemini/\($0)/conversations") }
     }
 
     func reset() { states = [:]; started = false }
 
     func scan(now: Date = Date()) -> [TurnCompletion] {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        let urls = roots.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? [] }
         let first = !started
         started = true
         var finished: [TurnCompletion] = []
@@ -36,12 +38,13 @@ actor AntigravitySessionReader {
                   let modified = values.contentModificationDate else { continue }
             let id = url.deletingPathExtension().lastPathComponent
             let size = UInt64(values.fileSize ?? 0)
-            present.insert(id)
-            guard var state = states[id] else {
+            let key = url.path
+            present.insert(key)
+            guard var state = states[key] else {
                 // History is never replayed: files already there only seed the baseline.
-                states[id] = State(modified: modified, size: size)
+                states[key] = State(modified: modified, size: size)
                 if !first, now.timeIntervalSince(modified) < Self.quietPeriod {
-                    states[id]?.writes = 1; states[id]?.firstWrite = modified; states[id]?.lastWrite = modified
+                    states[key]?.writes = 1; states[key]?.firstWrite = modified; states[key]?.lastWrite = modified
                 }
                 continue
             }
@@ -53,12 +56,13 @@ actor AntigravitySessionReader {
                 state.lastWrite = now
             } else if let last = state.lastWrite, now.timeIntervalSince(last) >= Self.quietPeriod {
                 // Several writes = the agent actually worked; a single touch is not a finished turn.
-                if state.writes >= 2 {
+                // The same conversation can exist in both folders: one alert is enough.
+                if state.writes >= 2, !finished.contains(where: { $0.sessionID == id }) {
                     finished.append(TurnCompletion(sessionID: id, turnID: "\(id)-\(Int(last.timeIntervalSince1970))", timestamp: now, source: .antigravity))
                 }
                 state.writes = 0; state.firstWrite = nil; state.lastWrite = nil
             }
-            states[id] = state
+            states[key] = state
         }
         states = states.filter { present.contains($0.key) }
         return finished

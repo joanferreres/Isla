@@ -8,6 +8,7 @@ private struct ApprovalCard: View {
     /// Buttons wake up a moment after a card appears, so a click already under way cannot approve it.
     @State private var armed: UUID?
     let openApp: (AlertSource) -> Void
+    let openUsage: () -> Void
 
     var body: some View {
         if let request = center.pending.first {
@@ -18,7 +19,32 @@ private struct ApprovalCard: View {
                 }
         } else if let question = center.question {
             questionCard(question)
+        } else if let alert = center.usageAlert {
+            usageCard(alert)
         }
+    }
+
+    private func usageCard(_ alert: UsageAlert) -> some View {
+        let tint = Color(red: alert.source.rgb.r, green: alert.source.rgb.g, blue: alert.source.rgb.b)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "gauge.with.dots.needle.67percent").foregroundStyle(tint)
+                Text(UsageAlertText.title(alert)).font(.headline)
+                Spacer()
+            }
+            Text(UsageAlertText.detail(alert)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            ProgressView(value: min(1, max(0, alert.usedPercent / 100))).tint(tint)
+            HStack {
+                Button("Cerrar") { center.dismissUsageAlert() }
+                Spacer()
+                Button("Ver uso") { openUsage(); center.dismissUsageAlert() }
+            }
+        }
+        .padding(14)
+        .frame(width: 440)
+        .background(.black, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(tint, lineWidth: 1.5))
+        .environment(\.colorScheme, .dark)
     }
 
     private func questionCard(_ question: AgentQuestion) -> some View {
@@ -98,12 +124,14 @@ private struct ApprovalCard: View {
     private var panel: NSPanel?
     private var subscription: AnyCancellable?
     private let openApp: (AlertSource) -> Void
+    private let openUsage: () -> Void
 
-    init(center: ApprovalCenter, openApp: @escaping (AlertSource) -> Void = { _ in }) {
+    init(center: ApprovalCenter, openApp: @escaping (AlertSource) -> Void = { _ in }, openUsage: @escaping () -> Void = {}) {
         self.center = center
         self.openApp = openApp
-        // A waiting permission always takes the panel over a question.
-        subscription = center.$pending.combineLatest(center.$question).map { $0.first?.id ?? $1?.id }.removeDuplicates()
+        self.openUsage = openUsage
+        // A waiting permission always takes the panel over a question, and a question over a limit warning.
+        subscription = center.$pending.combineLatest(center.$question, center.$usageAlert).map { $0.first?.id ?? $1?.id ?? $2?.id }.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] id in
                 guard let self else { return }
@@ -132,7 +160,7 @@ private struct ApprovalCard: View {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = IslandHostingView(rootView: ApprovalCard(center: center, openApp: openApp))
+        panel.contentView = IslandHostingView(rootView: ApprovalCard(center: center, openApp: openApp, openUsage: openUsage))
         return panel
     }
 }

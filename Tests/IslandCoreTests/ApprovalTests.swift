@@ -62,6 +62,19 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNil(AgentQuestion(payload: data(#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{}}"#), source: .claude))
     }
 
+    func testQuestionKnowsWhenItWasAnswered() throws {
+        let ask = try XCTUnwrap(AgentQuestion(payload: data(
+            #"{"hook_event_name":"PreToolUse","session_id":"s","transcript_path":"/x.jsonl","tool_use_id":"t1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"?"}]}}"#), source: .claude))
+        XCTAssertEqual(ask.session, "s")
+        XCTAssertTrue(ask.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}"#)))
+        XCTAssertFalse(ask.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2"}]}}"#)))
+        let box = try XCTUnwrap(AgentQuestion(payload: data(
+            #"{"hook_event_name":"PreToolUse","tool_name":"mcp__ccd_turn__wrap_up","tool_use_id":"t1","tool_input":{"ask":"?"}}"#), source: .claude))
+        XCTAssertFalse(box.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}"#)))
+        XCTAssertTrue(box.isAnswered(by: data(#"{"type":"user","message":{"content":"sí"}}"#)))
+        XCTAssertFalse(box.isAnswered(by: data(#"{"type":"assistant","message":{"content":"x"}}"#)))
+    }
+
     func testQuestionAndPermissionHooksAreIndependent() throws {
         let rtk = data(#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rtk"}]}]}}"#)
         var file = try ApprovalHookConfig.permission.installing(into: rtk, command: "isla --permission-hook claude")

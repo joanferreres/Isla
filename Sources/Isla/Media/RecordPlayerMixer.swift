@@ -243,7 +243,7 @@ struct RecordPlayerMixer: View {
 
     private func applyPreset(_ name: String) {
         guard active else { return }
-        eq.resetFlat()
+        eq.suspendForPreset()
         presetMode = true
         selectedPreset = name
         presetError = nil
@@ -255,6 +255,7 @@ struct RecordPlayerMixer: View {
                 let failure = (error as? MusicEqualizer.Failure) ?? .unresponsive
                 presetMode = false
                 selectedPreset = nil
+                eq.resumeAfterPreset()
                 presetError = failure.localizedDescription
                 if failure == .access, !offeredAccess {
                     offeredAccess = true

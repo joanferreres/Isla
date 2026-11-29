@@ -57,11 +57,13 @@ public struct Preferences: Codable, Equatable {
  }
  public var aiSoundEnabled:Bool { aiNotificationMode == .sound }
  public var aiVisualEnabled:Bool { aiNotificationMode != .none }
+ /// Warn at 80 % / 95 % of an AI limit and when it is spent unusually fast.
+ public var usageAlertsEnabled=true
  public var screenshotsEnabled=false
  public var screenshotClipboardEnabled=true
  public var selectedCalendarIDs: [String] = []
  public init() {}
- enum CodingKeys: String, CodingKey { case cursorEnabled,claudeEnabled,antigravityEnabled,showAntigravityOnHome,showCursorOnHome,showClaudeOnHome,screenshotsEnabled,screenshotClipboardEnabled,notificationMode,moonModeEnabled,showCodexOnHome,reduceMotion,expandedWidth,showOnAllDisplays,musicEnabled,musicSource,musicClaudeEQEnabled,calendarEnabled,filesEnabled,recordDesktopEnabled,codexEnabled,lidEffectEnabled,completionSoundEnabled,selectedCalendarIDs }
+ enum CodingKeys: String, CodingKey { case usageAlertsEnabled,cursorEnabled,claudeEnabled,antigravityEnabled,showAntigravityOnHome,showCursorOnHome,showClaudeOnHome,screenshotsEnabled,screenshotClipboardEnabled,notificationMode,moonModeEnabled,showCodexOnHome,reduceMotion,expandedWidth,showOnAllDisplays,musicEnabled,musicSource,musicClaudeEQEnabled,calendarEnabled,filesEnabled,recordDesktopEnabled,codexEnabled,lidEffectEnabled,completionSoundEnabled,selectedCalendarIDs }
  public init(from decoder: Decoder) throws {
  let c = try decoder.container(keyedBy:CodingKeys.self)
  reduceMotion = try c.decodeIfPresent(Bool.self,forKey:.reduceMotion) ?? false
@@ -85,6 +87,7 @@ public struct Preferences: Codable, Equatable {
  notificationMode = try c.decodeIfPresent(AINotificationMode.self,forKey:.notificationMode)
  moonModeEnabled = try c.decodeIfPresent(Bool.self,forKey:.moonModeEnabled) ?? false
  completionSoundEnabled = try c.decodeIfPresent(Bool.self,forKey:.completionSoundEnabled) ?? true
+ usageAlertsEnabled = try c.decodeIfPresent(Bool.self,forKey:.usageAlertsEnabled) ?? true
  screenshotsEnabled = try c.decodeIfPresent(Bool.self,forKey:.screenshotsEnabled) ?? false
  screenshotClipboardEnabled = try c.decodeIfPresent(Bool.self,forKey:.screenshotClipboardEnabled) ?? true
  selectedCalendarIDs = try c.decodeIfPresent([String].self,forKey:.selectedCalendarIDs) ?? []

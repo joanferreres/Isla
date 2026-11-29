@@ -19,6 +19,8 @@ import IslandCore
  var refreshing=false
  var generation=0
  var onCompletion:((TurnCompletion) -> Void)?
+ /// True when another alert has just covered this turn.
+ var alreadyAnnounced:((TurnCompletion) -> Bool)?
  var soundEnabled=true
  var completionHighlightEnabled=true
  var completionNoticeEnabled=true
@@ -30,7 +32,8 @@ import IslandCore
  if soundEnabled { playSound() }
  }
  func announce(_ completion:TurnCompletion) {
- if completionNoticeEnabled { latest=completion };onCompletion?(completion);previewNotification(source:completion.source ?? .codex)
+ if completionNoticeEnabled { latest=completion };onCompletion?(completion)
+ if alreadyAnnounced?(completion) != true { previewNotification(source:completion.source ?? .codex) }
  Task { try? await Task.sleep(for:.seconds(5));if latest == completion { latest=nil } }
  }
  func connect() { guard !enabled else { return };enabled=true;generation += 1;timer=Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in Task { @MainActor in await self?.refresh() } };timer?.tolerance=0.4;Task { await refresh() } }
@@ -54,7 +57,11 @@ import IslandCore
  }
  func open(_ source:AlertSource) {
  let bundle:String
- switch source { case .codex:bundle="com.openai.codex";case .claude:bundle="com.anthropic.claudefordesktop";case .cursor:bundle="com.todesktop.230313mzl4w4u92";case .antigravity:bundle="com.google.antigravity" }
+ switch source { case .codex:bundle="com.openai.codex";case .claude:bundle="com.anthropic.claudefordesktop";case .cursor:bundle="com.todesktop.230313mzl4w4u92"
+ case .antigravity:
+ let ids=["com.google.antigravity","com.google.antigravity-ide"]
+ bundle=ids.first { !NSRunningApplication.runningApplications(withBundleIdentifier:$0).isEmpty } ?? ids.first { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) != nil } ?? ids[0]
+ }
  if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle) { NSWorkspace.shared.open(url) }
  }
  func openCodex() { if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.openai.codex") { NSWorkspace.shared.open(url) } }

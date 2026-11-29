@@ -18,7 +18,7 @@ public enum AntigravityUsageDecoder {
         for field in fields(proto) where field.number == 33 {
             guard case .bytes(let configs) = field.value else { continue }
             for model in fields(configs) where model.number == 1 {
-                guard case .bytes(let body) = model.value, let window = window(body, now: now) else { continue }
+                guard case .bytes(let body) = model.value, let window = window(body, fetchedAt: fetchedAt, now: now) else { continue }
                 windows.append(window)
             }
         }
@@ -26,7 +26,7 @@ public enum AntigravityUsageDecoder {
         return UsageSnapshot(fetchedAt: fetchedAt, windows: windows, creditRemaining: nil, creditUnit: nil)
     }
 
-    private static func window(_ model: Data, now: Date) -> UsageWindow? {
+    private static func window(_ model: Data, fetchedAt: Date, now: Date) -> UsageWindow? {
         var name: String?
         var quota: Data?
         for field in fields(model) {
@@ -51,6 +51,8 @@ public enum AntigravityUsageDecoder {
         }
         guard let remaining, remaining.isFinite, (0...1).contains(remaining) else { return nil }
         // A reset time in the past means the cached fraction is from before the quota refilled.
+        // An old cache cannot tell what was spent since then.
+        if let reset, reset <= now, now.timeIntervalSince(fetchedAt) > 86_400 { return nil }
         if let reset, reset <= now { return UsageWindow(id: name, usedPercent: 0, resetsAt: nil) }
         return UsageWindow(id: name, usedPercent: (1 - remaining) * 100, resetsAt: reset)
     }

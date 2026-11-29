@@ -35,8 +35,13 @@ import IslandCore
  }
  AdaptiveEQController.shared.configure(preferences: preferences, music: music)
  approvals.onArrival = { [weak self] request in self?.activity.previewNotification(source:request.source) }
+ activity.alreadyAnnounced = { [weak self] event in event.source == .claude && self?.approvals.consumeAnnounced(session:event.sessionID) == true }
  approvals.onQuestion = { [weak self] question in self?.activity.previewNotification(source:question.source) }
- approvalPanel=ApprovalPanelController(center:approvals,openApp:{ [weak self] in self?.activity.open($0) })
+ approvalPanel=ApprovalPanelController(center:approvals,openApp:{ [weak self] in self?.activity.open($0) },openUsage:{ [weak self] in self?.displays?.open(section:"IA") })
+ let usageAlerts=UsageAlertService.shared
+ usageAlerts.announces = { [weak self] in self.map { $0.preferences.value.usageAlertsEnabled && $0.preferences.value.aiVisualEnabled } ?? false }
+ usageAlerts.onAlert = { [weak self] alert in self?.approvals.show(alert);self?.activity.previewNotification(source:alert.source) }
+ usageAlerts.watch(codex:usage,accounts:AIUsageAccounts.shared)
  music.$state.sink { [weak self] state in self?.recordWidget.update(state) }.store(in:&integrationSubscriptions)
  activity.onCompletion = { [weak self] event in if (event.source ?? .codex) == .codex { self?.statistics.record(event) } }
  usage.onSnapshot = { [weak self] snapshot in self?.statistics.record(snapshot) }
@@ -182,11 +187,17 @@ import IslandCore
    switch url.host?.lowercased() {
    case "tocadiscos": openRecordPlayer()
    case "alert","aviso": activity.previewNotification(source:AlertSource(rawValue:url.lastPathComponent.lowercased()) ?? .codex)
+   case "limite":
+    let source=AlertSource(rawValue:url.lastPathComponent.lowercased()) ?? .claude
+    previewUsageAlert(source)
    case "ajustes","settings": showSettings(page: SettingsPage.from(query: url.query))
    case "isla","open",.none: openIsland()
    default: break
    }
   }
+ }
+ private func previewUsageAlert(_ source:AlertSource) {
+  approvals.show(UsageAlert.example(source));activity.previewNotification(source:source)
  }
  @objc func openRecordPlayer() { recordPlayer.show() }
  @objc private func toggleRecordDesktop() {
@@ -200,7 +211,7 @@ import IslandCore
    window.title = "Ajustes de Isla"; window.isReleasedWhenClosed = false
    window.center(); settings = window
   }
-  settings?.contentView = NSHostingView(rootView: SettingsView(calendar:calendar,music:music,usage:usage,activity:activity,screenshots:screenshots,lid:lid,updates:updates,store:preferences,page:page,previewApproval:{ [weak self] in self?.approvals.submit(ApprovalRequest(source:.claude,tool:"Bash",project:"Prueba",detail:"echo \"Es una prueba: no se ejecuta nada\""),reply:{ _ in }) }))
+  settings?.contentView = NSHostingView(rootView: SettingsView(calendar:calendar,music:music,usage:usage,activity:activity,screenshots:screenshots,lid:lid,updates:updates,store:preferences,page:page,previewApproval:{ [weak self] in self?.approvals.submit(ApprovalRequest(source:.claude,tool:"Bash",project:"Prueba",detail:"echo \"Es una prueba: no se ejecuta nada\""),reply:{ _ in }) },previewUsageAlert:{ [weak self] in self?.previewUsageAlert(.claude) }))
   NSApp.activate(ignoringOtherApps: true); settings?.makeKeyAndOrderFront(nil)
  }
 }
