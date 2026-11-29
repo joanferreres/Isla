@@ -30,8 +30,10 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  @ObservedObject var lid:LidEffectController
  @ObservedObject var updates:AppUpdateService
  @ObservedObject var store:PreferencesStore
+ var previewApproval:() -> Void={}
  @State private var page:SettingsPage
- init(calendar:CalendarService,music:AppleMusicService,usage:CodexUsageService,activity:CodexActivityService,screenshots:ScreenshotService,lid:LidEffectController,updates:AppUpdateService,store:PreferencesStore,page:SettingsPage = .general) {
+ init(calendar:CalendarService,music:AppleMusicService,usage:CodexUsageService,activity:CodexActivityService,screenshots:ScreenshotService,lid:LidEffectController,updates:AppUpdateService,store:PreferencesStore,page:SettingsPage = .general,previewApproval:@escaping () -> Void={}) {
+  self.previewApproval=previewApproval
   self.calendar=calendar;self.music=music;self.usage=usage;self.activity=activity;self.screenshots=screenshots;self.lid=lid;self.updates=updates;self.store=store
   _page=State(initialValue:page)
  }
@@ -165,6 +167,7 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  Text("El borde de color resalta la isla al terminar y se desvanece: verde para Codex, naranja para Claude, morado para Cursor y azul para Antigravity. Sin avisos también oculta el mensaje de finalización.").font(.caption).foregroundStyle(.secondary)
  Text("Ocultar Codex de Inicio conserva sus avisos y estadísticas si sigue conectado.").font(.caption).foregroundStyle(.secondary)
  } header: { Label("Avisos",systemImage:"bell") }
+ ApprovalSettings(preview:previewApproval,enabled:store.value.aiVisualEnabled)
  }
  }
  private var displays:some View {

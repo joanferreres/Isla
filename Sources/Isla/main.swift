@@ -1,6 +1,10 @@
 import AppKit
 import LidEffects
-if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--music-helper" {
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--permission-hook" {
+ ApprovalHook.run(CommandLine.arguments[2])
+} else if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--question-hook" {
+ ApprovalHook.notify(CommandLine.arguments[2])
+} else if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--music-helper" {
  MusicHelper.run(CommandLine.arguments[2], argument:CommandLine.arguments.dropFirst(3).first)
 } else if CommandLine.arguments.count >= 3,CommandLine.arguments[1] == "--spotify-helper" {
  SpotifyHelper.run(CommandLine.arguments[2],argument:CommandLine.arguments.dropFirst(3).first)

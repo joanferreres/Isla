@@ -39,8 +39,9 @@ final class StereoRing: @unchecked Sendable {
     /// Fills `left`/`right`; pads with silence while the buffer is (re)filling and trims drift.
     func pull(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, sampleRate: Double) {
         lock.lock(); defer { lock.unlock() }
-        let prime = Int(sampleRate * 0.04)
-        let latencyCap = Int(sampleRate * 0.35)
+        // Bluetooth outputs pull audio in big, irregular chunks; a small cushion underruns and crackles.
+        let prime = Int(sampleRate * 0.12)
+        let latencyCap = Int(sampleRate * 0.6)
         var available = writePos - readPos
         if available > latencyCap { readPos = writePos - prime; available = prime }
         if !primed {

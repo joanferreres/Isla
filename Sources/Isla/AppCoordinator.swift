@@ -11,6 +11,8 @@ import IslandCore
  let usage = CodexUsageService()
  let statistics = StatisticsStore()
  let updates = AppUpdateService()
+ let approvals = ApprovalCenter()
+ private var approvalPanel:ApprovalPanelController?
  private lazy var recordPlayer = RecordPlayerWindow(music: music, preferences: preferences)
  private var updateMenuItem:NSMenuItem?
  private var checkUpdateMenuItem:NSMenuItem?
@@ -32,6 +34,9 @@ import IslandCore
  UserDefaults.standard.set(true,forKey:"recordDesktopPreferenceMigrated")
  }
  AdaptiveEQController.shared.configure(preferences: preferences, music: music)
+ approvals.onArrival = { [weak self] request in self?.activity.previewNotification(source:request.source) }
+ approvals.onQuestion = { [weak self] question in self?.activity.previewNotification(source:question.source) }
+ approvalPanel=ApprovalPanelController(center:approvals,openApp:{ [weak self] in self?.activity.open($0) })
  music.$state.sink { [weak self] state in self?.recordWidget.update(state) }.store(in:&integrationSubscriptions)
  activity.onCompletion = { [weak self] event in if (event.source ?? .codex) == .codex { self?.statistics.record(event) } }
  usage.onSnapshot = { [weak self] snapshot in self?.statistics.record(snapshot) }
@@ -59,6 +64,7 @@ import IslandCore
  self.activity.completionHighlightEnabled = value.aiVisualEnabled
  self.activity.completionNoticeEnabled = value.aiVisualEnabled
  if !value.aiVisualEnabled { self.activity.latest=nil }
+ self.approvals.enabled=value.aiVisualEnabled
  self.activity.watchesCodex=value.codexEnabled;self.activity.watchesClaude=value.claudeEnabled;self.activity.watchesAntigravity=value.antigravityEnabled
  if old?.claudeEnabled != value.claudeEnabled || old?.codexEnabled != value.codexEnabled || old?.antigravityEnabled != value.antigravityEnabled { if value.codexEnabled || value.claudeEnabled || value.antigravityEnabled { self.activity.connect() } else { self.activity.disconnect() } }
  if old?.codexEnabled != value.codexEnabled { if value.codexEnabled { self.usage.connect() } else { self.usage.disconnect() } }
@@ -70,7 +76,7 @@ import IslandCore
 
  let center=NSWorkspace.shared.notificationCenter
  Publishers.Merge(center.publisher(for:NSWorkspace.willSleepNotification),center.publisher(for:NSWorkspace.screensDidSleepNotification)).sink { [weak self] _ in
- guard let self else { return };self.music.pauseForSleep();self.activity.pauseForSleep();self.usage.pause();AIUsageAccounts.shared.suspend();self.lid.suspend();self.updates.suspend()
+ guard let self else { return };self.music.pauseForSleep();self.activity.pauseForSleep();self.usage.pause();AIUsageAccounts.shared.suspend();self.lid.suspend();self.updates.suspend();self.approvals.dismissAll()
  }.store(in:&integrationSubscriptions)
  Publishers.Merge(center.publisher(for:NSWorkspace.didWakeNotification),center.publisher(for:NSWorkspace.screensDidWakeNotification)).sink { [weak self] _ in
  guard let self else { return };let value=self.preferences.value
@@ -109,7 +115,10 @@ import IslandCore
  self.status?.button?.toolTip=update.map { "Isla · Versión \($0.version) disponible" } ?? "Isla"
  }.store(in:&integrationSubscriptions)
  updates.start()
+ // Last, so the notification mode is already applied when the first request arrives.
+ approvals.listen()
  }
+ func applicationWillTerminate(_ notification:Notification) { approvals.stop() }
  /// Static vector version of the app mark, legible at menu-bar size.
  private static func menuBarIcon(updateAvailable:Bool=false) -> NSImage {
  let image=NSImage(size:NSSize(width:24,height:18),flipped:false) { _ in
@@ -191,7 +200,7 @@ import IslandCore
    window.title = "Ajustes de Isla"; window.isReleasedWhenClosed = false
    window.center(); settings = window
   }
-  settings?.contentView = NSHostingView(rootView: SettingsView(calendar:calendar,music:music,usage:usage,activity:activity,screenshots:screenshots,lid:lid,updates:updates,store:preferences,page:page))
+  settings?.contentView = NSHostingView(rootView: SettingsView(calendar:calendar,music:music,usage:usage,activity:activity,screenshots:screenshots,lid:lid,updates:updates,store:preferences,page:page,previewApproval:{ [weak self] in self?.approvals.submit(ApprovalRequest(source:.claude,tool:"Bash",project:"Prueba",detail:"echo \"Es una prueba: no se ejecuta nada\""),reply:{ _ in }) }))
   NSApp.activate(ignoringOtherApps: true); settings?.makeKeyAndOrderFront(nil)
  }
 }

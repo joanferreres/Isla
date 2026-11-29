@@ -76,7 +76,9 @@ struct MusicAudioOutput: Equatable, Sendable {
     var eqBias: SpectrumBalance.Gains {
         switch kind {
         case .airPods: .init(bass: -2, mid: 1, treble: -1)
-        case .headphones, .bluetooth: .init(bass: -1, mid: 0, treble: 0)
+        case .headphones: .init(bass: -1, mid: 0, treble: 0)
+        // Portable Bluetooth speakers (UE Boom…) already boost the low end and get muddy.
+        case .bluetooth: .init(bass: -2, mid: 0, treble: 1)
         case .builtInSpeakers: .init(bass: 1, mid: 0, treble: 0)
         case .other: .init(bass: 0, mid: 0, treble: 0)
         }
