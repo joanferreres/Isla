@@ -144,8 +144,8 @@ actor AICredentialReader {
         }
         guard interactive else {
             throw MusicFailure(message: service.hasPrefix("Cursor")
-                ? "Permite a Isla usar «Cursor Safe Storage» del llavero (Ajustes → IA → Actualizar Cursor) y pulsa «Permitir»; solo se pide una vez."
-                : "Permite a Isla usar «\(service)» del llavero (Ajustes → IA → Actualizar) y pulsa «Permitir»; solo se pide una vez.")
+                ? "Permite a Isla usar «Cursor Safe Storage» del llavero (Ajustes → IA → Actualizar Cursor) y pulsa «Permitir siempre». macOS lo olvida al actualizar Isla."
+                : "Permite a Isla usar «\(service)» del llavero (Ajustes → IA → Actualizar) y pulsa «Permitir siempre». macOS lo olvida al actualizar Isla.")
         }
         var wasAllowed: DarwinBoolean = true
         SecKeychainGetUserInteractionAllowed(&wasAllowed)
@@ -598,6 +598,11 @@ actor AICredentialReader {
         guard let windows = snapshot?.windows else { return nil }
         return provider == .antigravity ? windows.max { $0.usedPercent < $1.usedPercent } : windows.first
     }
+    /// macOS wants the user's word again before Isla may read the account.
+    var needsAccess: Bool { enabled && error.map(Self.isKeychainProblem) == true }
+    static func isKeychainProblem(_ message: String) -> Bool {
+        ["llavero", "Safe Storage", "Permitir acceso"].contains { message.contains($0) }
+    }
     private let reader = AICredentialReader.shared
     private var timer: Timer?
     private var generation = 0
@@ -685,12 +690,11 @@ actor AICredentialReader {
                 return
             }
             // Cursor may need one keychain prompt for «Cursor Safe Storage»; Claude may need «Claude Code-credentials».
-            // macOS ties the keychain permission to the exact build (Isla has no Team ID), so every update loses it.
-            // Ask once per build on our own; otherwise limits would silently stop updating.
-            let promptKey = "aiKeychainPromptedBuild.\(provider.rawValue)"
-            let build = Self.buildStamp
-            let autoPrompt = !interactive && UserDefaults.standard.string(forKey: promptKey) != build
-            if autoPrompt { UserDefaults.standard.set(build, forKey: promptKey) }
+            // First time ever, ask once on our own. After that only a click asks: macOS ties the permission to the
+            // exact build, and a dialog after every update is worse than a visible "Reconectar".
+            let promptKey = "aiKeychainAutoPrompted.\(provider.rawValue)"
+            let autoPrompt = !interactive && !UserDefaults.standard.bool(forKey: promptKey)
+            if autoPrompt { UserDefaults.standard.set(true, forKey: promptKey) }
             let mayAsk = interactive || autoPrompt
             if mayAsk, provider == .claude {
                 accessRequested = true
@@ -751,14 +755,6 @@ actor AICredentialReader {
     func isStale(at date: Date = Date()) -> Bool {
         stale || (snapshot.map { date.timeIntervalSince($0.fetchedAt) > 1800 } ?? false)
     }
-
-    /// Identifies this exact copy of the app: a reinstall with the same version number also loses the permission.
-    private static let buildStamp: String = {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
-        let date = Bundle.main.executableURL
-            .flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-        return "\(version)-\(Int(date?.timeIntervalSince1970 ?? 0))"
-    }()
 
     private func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
         var request = request

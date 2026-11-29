@@ -18,12 +18,12 @@ import IslandCore
  @ObservedObject var service:AIUsageService
  let open:() -> Void
  var body:some View {
- Button(action:open) {
+ Button { if service.needsAccess { Task { await service.refresh(interactive:true) } } else { open() } } label: {
  HStack(spacing:9) {
  AIAccountRing(service:service)
  VStack(alignment:.leading,spacing:3) {
  Text(service.provider.title).font(.system(size:12,weight:.semibold))
- Text(service.primaryWindow.map{"\(Int($0.remainingPercent)) % libre"+(service.provider == .antigravity ? " · " + $0.id.components(separatedBy:" (")[0] : "")+(service.isStale() ? " · antiguo" : "")} ?? (service.loading ? "Consultando…" : "Sin datos")).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(1)
+ Text(service.primaryWindow.map{"\(Int($0.remainingPercent)) % libre"+(service.provider == .antigravity ? " · " + $0.id.components(separatedBy:" (")[0] : "")+(service.needsAccess ? " · reconectar" : service.isStale() ? " · antiguo" : "")} ?? (service.needsAccess ? "Reconectar" : nil) ?? (service.loading ? "Consultando…" : "Sin datos")).font(.system(size:10)).foregroundStyle(.secondary).lineLimit(1)
  }
  Spacer(minLength:0)
  }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())

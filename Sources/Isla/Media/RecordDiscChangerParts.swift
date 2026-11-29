@@ -49,12 +49,17 @@ struct ChangerTurnSurface: NSViewRepresentable {
     var reach: CGFloat?
     let onTorque: (Double) -> Void
     let onFinish: (Bool) -> Void
+    /// While open, the real pointer is watched: a drag a button swallowed, or a gesture cut short, never says it ended.
+    var watchesPointer = false
+    var onPointerLeft: () -> Void = {}
 
     func makeNSView(context: Context) -> Surface {
         let view = Surface()
         view.onTorque = onTorque
         view.onFinish = onFinish
         view.reach = reach
+        view.onPointerLeft = onPointerLeft
+        view.watchPointer(watchesPointer)
         return view
     }
 
@@ -62,6 +67,8 @@ struct ChangerTurnSurface: NSViewRepresentable {
         view.onTorque = onTorque
         view.onFinish = onFinish
         view.reach = reach
+        view.onPointerLeft = onPointerLeft
+        view.watchPointer(watchesPointer)
     }
 
     static func dismantleNSView(_ view: Surface, coordinator: ()) { view.stop() }
@@ -71,12 +78,49 @@ struct ChangerTurnSurface: NSViewRepresentable {
         var onFinish: ((Bool) -> Void)?
         var reach: CGFloat?
         private var monitor: Any?
+        var onPointerLeft: (() -> Void)?
+        private var pointerTimer: Timer?
+        private var outsideSince: Date?
+        private var lastGesture = Date.distantPast
+
+        func watchPointer(_ watching: Bool) {
+            guard watching != (pointerTimer != nil) else { return }
+            pointerTimer?.invalidate()
+            pointerTimer = nil
+            outsideSince = nil
+            guard watching else { return }
+            let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkPointer() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            pointerTimer = timer
+        }
+
+        private func checkPointer(now: Date = Date()) {
+            guard let window else { return }
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let busy = NSEvent.pressedMouseButtons != 0 || (active && now.timeIntervalSince(lastGesture) < 0.8)
+            if busy || Self.contains(point, bounds: bounds, reach: reach) { outsideSince = nil; return }
+            guard let since = outsideSince else { outsideSince = now; return }
+            guard now.timeIntervalSince(since) >= 0.2 else { return }
+            outsideSince = nil
+            active = false
+            onPointerLeft?()
+        }
+
+        /// The open tray: the visible half circle and a little margin.
+        static func contains(_ point: CGPoint, bounds: CGRect, reach: CGFloat?) -> Bool {
+            let radius = (reach ?? bounds.width / 2) + 10
+            let dx = point.x - bounds.midX, dy = point.y - bounds.midY
+            return dx >= -4 && hypot(dx, dy) <= radius
+        }
+
         private var active = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            stop(); super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { stop() }; super.viewWillMove(toWindow: newWindow)
         }
 
         override func viewDidMoveToWindow() {
@@ -89,6 +133,7 @@ struct ChangerTurnSurface: NSViewRepresentable {
         }
 
         func stop() {
+            watchPointer(false)
             if active {
                 active = false
                 RecordGestureClaim.selectorActive = false
@@ -100,6 +145,7 @@ struct ChangerTurnSurface: NSViewRepresentable {
 
         private func handle(_ event: NSEvent) -> NSEvent? {
             guard let window, event.window === window else { return event }
+            lastGesture = Date()
             if event.type == .rotate { return handleRotate(event) }
             return handleScroll(event)
         }

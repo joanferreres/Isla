@@ -102,7 +102,9 @@ struct RecordDiscChanger: View {
             ChangerTurnSurface(
                 reach: reach,
                 onTorque: { degrees in applyTorque(degrees) },
-                onFinish: { cancelled in scheduleSnap(cancelled: cancelled) }
+                onFinish: { cancelled in scheduleSnap(cancelled: cancelled) },
+                watchesPointer: fan > 0 && !startsOpen,
+                onPointerLeft: pointerLeft
             )
             .frame(width: diameter, height: diameter)
             .allowsHitTesting(false)
@@ -404,6 +406,14 @@ struct RecordDiscChanger: View {
             guard !Task.isCancelled else { return }
             commitFrontSelection(animated: true)
         }
+    }
+
+    private func pointerLeft() {
+        guard fan > 0 else { return }
+        hovering = false
+        dragLastAngle = nil
+        if turning { commitFrontSelection(animated: true) }
+        setFan(0)
     }
 
     private func cancelTurn() {

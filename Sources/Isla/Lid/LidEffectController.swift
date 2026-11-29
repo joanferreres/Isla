@@ -11,6 +11,7 @@ import LidEffects
  let sensor=IslaLidSensor()
  private let captureCheck:(() async -> Bool)?
  private let angleRead:(() async -> Double?)?
+ private let hasPermission:() -> Bool
  let visual=IslaLidVisual()
  let preferences:PreferencesStore
  var policy=LidEffectPolicy()
@@ -19,8 +20,8 @@ import LidEffects
  var wanted=false
  private var generation=0
  private var starting=false
- init(preferences:PreferencesStore,captureCheck:(() async -> Bool)?=nil,angleRead:(() async -> Double?)?=nil) {
- self.preferences=preferences;self.captureCheck=captureCheck;self.angleRead=angleRead
+ init(preferences:PreferencesStore,captureCheck:(() async -> Bool)?=nil,angleRead:(() async -> Double?)?=nil,hasPermission:@escaping () -> Bool={ CGPreflightScreenCaptureAccess() }) {
+ self.hasPermission=hasPermission;self.preferences=preferences;self.captureCheck=captureCheck;self.angleRead=angleRead
  observers.append(NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main) { [weak self] _ in
  Task { @MainActor in guard let self,self.wanted,!self.enabled else { return };await self.enable() }
  })
@@ -32,7 +33,11 @@ import LidEffects
  let sample=await readCurrentAngle();guard wanted,g==generation,!enabled else { return };angle=sample
  if requestPermission,!CGPreflightScreenCaptureAccess() { _=CGRequestScreenCaptureAccess() }
  let hasAccess:Bool
- if let captureCheck { hasAccess=await captureCheck() } else { hasAccess=await visual.prepareAccess() }
+ if let captureCheck { hasAccess=await captureCheck() }
+ // Touching the capture API without permission opens macOS's dialog. This also runs on every wake and activation,
+ // so only a click in Ajustes may get there without it.
+ else if !requestPermission,!hasPermission() { hasAccess=false }
+ else { hasAccess=await visual.prepareAccess() }
  guard wanted,g==generation,!enabled else { return }
  guard hasAccess else { error="macOS no ha autorizado esta versión de Isla. En Grabación de pantalla, desactiva y activa Isla y reinicia la app si macOS lo pide.";if let detail=visual.accessError { error! += " (\(detail))" };return }
  guard let sample else { error="Este Mac no proporciona un sensor de ángulo compatible.";return }

@@ -135,7 +135,7 @@ Isla muestra el uso de tus límites y avisa cuando una tarea de IA termina. **No
 
 1. Inicia sesión en la app correspondiente (**Cursor**, **Claude** de escritorio, o `claude auth login` en Claude Code) y úsala al menos una vez.
 2. En Isla: **Ajustes → IA**, activa **Conectar Cursor** / **Conectar Claude** y pulsa **Actualizar** (para Claude, «Permitir acceso a Claude»).
-3. macOS pedirá acceso al **llavero** («Cursor Safe Storage», «Claude Safe Storage» o «Claude Code-credentials»). Pulsa **Permitir siempre**. macOS lo vuelve a pedir una vez tras cada actualización de Isla.
+3. macOS pedirá acceso al **llavero** («Cursor Safe Storage», «Claude Safe Storage» o «Claude Code-credentials»). Pulsa **Permitir siempre**. Tras actualizar Isla, macOS puede olvidarlo: pulsa **reconectar** en el notch y acéptalo otra vez.
 4. Activa **Mostrar … en Inicio** para verlo en el notch.
 
 Una cuenta conectada se queda en el notch aunque falle la consulta: muestra «Sin datos» o el último valor en gris («antiguo») y el motivo en Ajustes → IA. Si el dato aparece antiguo, abre la app de la cuenta (Cursor / Claude) para renovar su sesión y pulsa **Actualizar**. Si Claude sigue fallando, ejecuta `claude auth login`. Más ayuda en [Solución de problemas](docs/PROBLEMAS.md).
@@ -148,7 +148,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.88**.
+**Isla 0.8.89**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 
