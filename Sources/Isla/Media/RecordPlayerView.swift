@@ -10,7 +10,7 @@ struct RecordPlayerLayout: Equatable {
     let discOffset: CGFloat
     let mixerOffset: CGFloat
 
-    init(size: CGSize, selectorDiameter: CGFloat, reservedHeight: CGFloat = 176) {
+    init(size: CGSize, selectorDiameter: CGFloat, reservedHeight: CGFloat = 270) {
         let available = max(120, min(660,
                                      (size.width - 294 - selectorDiameter * 0.35) / 1.22,
                                      (size.height - reservedHeight) / 1.22))
@@ -29,7 +29,7 @@ struct RecordPlayerLayout: Equatable {
     @ObservedObject var presentation: RecordPlayerPresentation
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ObservedObject private var eq = AdaptiveEQController.shared
+    private let eq = AdaptiveEQController.shared
     @StateObject private var speakerBattery = BluetoothSpeakerBattery()
     @State private var artwork: NSImage?
     @State private var showsAmbiences = false
@@ -78,16 +78,13 @@ struct RecordPlayerLayout: Equatable {
     private var palette: RecordPlayerPalette { presentation.palette }
     private var ink: Color { palette.ink }
     private var accent: Color { palette.accent }
-    private var studio: Bool { presentation.style == .studio }
     private var reduceMotion: Bool { systemReduceMotion || preferences.value.reduceMotion }
 
     var body: some View {
         GeometryReader { proxy in
             // Half the disc selector sits outside the left window edge (clipsToBounds).
-            let selectorDiameter: CGFloat = studio ? min(460, max(260, min(proxy.size.height * 0.62, proxy.size.width * 0.36)))
-                : min(320, max(220, proxy.size.height * 0.55))
-            let layout = RecordPlayerLayout(size: proxy.size, selectorDiameter: selectorDiameter,
-                                            reservedHeight: studio ? 270 : 176)
+            let selectorDiameter = min(460, max(260, min(proxy.size.height * 0.62, proxy.size.width * 0.36)))
+            let layout = RecordPlayerLayout(size: proxy.size, selectorDiameter: selectorDiameter)
             let diameter = layout.diameter
             let snapshot = music.state.snapshot
             let ticking = presentation.isVisible && music.enabled && snapshot?.playing == true
@@ -105,7 +102,6 @@ struct RecordPlayerLayout: Equatable {
                         preferences: preferences,
                         palette: palette,
                         active: presentation.isVisible && music.enabled,
-                        studio: studio,
                         volumeNudge: presentation.volumeNudge
                     )
                         .frame(width: RecordPlayerLayout.mixerWidth)
@@ -113,8 +109,7 @@ struct RecordPlayerLayout: Equatable {
                     VStack {
                         trackHeading(snapshot)
                         Spacer(minLength: 0)
-                        if studio { studioBar(snapshot, ticking: ticking) }
-                        else { playbackBar(snapshot, ticking: ticking) }
+                        playbackBar(snapshot, ticking: ticking)
                     }
                     .padding(.horizontal, 24)
                     .padding(.vertical, 14)
@@ -128,7 +123,6 @@ struct RecordPlayerLayout: Equatable {
                         diameter: selectorDiameter,
                         currentTitle: snapshot?.title,
                         currentArtist: snapshot?.artist,
-                        studio: studio,
                         currentArtwork: artwork,
                         labelLimit: proxy.size.width / 2 + layout.discOffset - diameter * 0.61 - 12,
                         onPlay: { track, incoming, data in
@@ -232,14 +226,12 @@ struct RecordPlayerLayout: Equatable {
             let incoming = incomingArtwork(for: swapOffset, commit: swapCommit)
             let frontArt = outgoingArtwork ?? artwork
             ZStack {
-                if studio, spinning, !swapping, eq.running {
-                    RecordSpectrumRing(diameter: diameter, accent: accent) { eq.visualLevels() }
-                        .frame(width: diameter * 1.22, height: diameter * 1.22)
-                        .allowsHitTesting(false)
-                } else if ticking && !swapping {
-                    RecordSoundWaves(diameter: diameter,
-                                     elapsed: spinning && !holdingPlatter ? elapsed : 0.8,
-                                     accent: accent)
+                if ticking && !swapping {
+                    // Without the equalizer there is no audio to read: the ring moves with the song's clock.
+                    RecordSpectrumRing(diameter: diameter, accent: accent, still: !spinning) { date in
+                        spinning ? eq.visualLevels() ?? RecordSpectrumRing.idleLevels(at: music.displayPosition(at: date))
+                            : RecordSpectrumRing.idleLevels(at: 0.8)
+                    }
                         .frame(width: diameter * 1.22, height: diameter * 1.22)
                         .allowsHitTesting(false)
                 }
@@ -405,92 +397,9 @@ struct RecordPlayerLayout: Equatable {
         .allowsHitTesting(false)
     }
 
-    private func playbackBar(_ snapshot: MediaSnapshot?, ticking: Bool) -> some View {
-        let controls = HStack(spacing: 16) {
-            if let snapshot {
-                transport(playing: snapshot.playing)
-                if snapshot.duration > 0 {
-                    TimelineView(.animation(minimumInterval: 1, paused: !ticking)) { context in
-                        let elapsed = music.displayPosition(at: context.date)
-                        HStack(spacing: 10) {
-                            Text(clock(elapsed))
-                            ProgressView(value: elapsed, total: snapshot.duration)
-                                .tint(accent)
-                                .accessibilityLabel("Progreso de reproducción")
-                            Text(clock(snapshot.duration))
-                        }
-                        .font(.caption.monospacedDigit()).foregroundStyle(ink.opacity(0.72))
-                    }
-                }
-            } else {
-                Text(preferences.value.musicEnabled ? "Reproduce una canción en Apple Music o Spotify." : "Conecta Música para ver la canción y la carátula.")
-                    .font(.callout).foregroundStyle(ink.opacity(0.72))
-                    .multilineTextAlignment(.leading)
-                if preferences.value.musicEnabled {
-                    playerButton {
-                        music.openPreferredPlayer(preferences.value.musicSource)
-                    } label: {
-                        Text(preferences.value.musicSource == .spotify ? "Abrir Spotify" : "Abrir Música")
-                    }
-                } else {
-                    playerButton(tint: accent) {
-                        preferences.value.musicEnabled = true
-                    } label: {
-                        Text("Conectar música")
-                    }
-                }
-            }
-            Divider().frame(height: 22).accessibilityHidden(true)
-            if let battery = speakerBattery.reading {
-                Label("\(battery.percent) %", systemImage: battery.symbol)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                    .accessibilityLabel("Batería de \(battery.name)")
-                    .accessibilityValue("\(battery.percent) por ciento")
-                    .help(battery.name)
-            }
-            if music.enabled {
-                shuffleButton
-            }
-            if music.enabled,snapshot != nil {
-                RecordQueuePlaylistButton {
-                    // playPlaylist turns Music shuffle off — mirror that in the toggle.
-                    shuffleOn = false
-                    changerEpoch += 1
-                }
-            }
-            if let snapshot,music.enabled {
-                RecordPlaylistPicker(track: snapshot).id(snapshot.trackID)
-            }
-            paletteSelector
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 6)
-        .frame(maxWidth: 560)
-        return VStack(spacing: 5) {
-            if let error = music.error {
-                Text(error).font(.caption).foregroundStyle(accent).lineLimit(2)
-            }
-            playbackMaterial(controls)
-        }
-    }
-
-    @ViewBuilder private var ambienceTrigger: some View {
-        if studio {
-            Button { showsAmbiences = true } label: { Image(systemName: "paintpalette") }
-                .buttonStyle(StudioButtonStyle(palette: palette))
-        } else {
-            playerButton {
-                showsAmbiences = true
-            } label: {
-                Image(systemName: "command")
-            }
-        }
-    }
-
     private var paletteSelector: some View {
-        ambienceTrigger
+        Button { showsAmbiences = true } label: { Image(systemName: "paintpalette") }
+        .buttonStyle(StudioButtonStyle(palette: palette))
         .accessibilityLabel("Elegir ambiente")
         .help("Mantén pulsado para ver los ambientes")
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in
@@ -499,11 +408,6 @@ struct RecordPlayerLayout: Equatable {
         .popover(isPresented: $showsAmbiences, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Ambientes").font(.headline).accessibilityAddTraits(.isHeader)
-                Picker("Estilo", selection: Binding(get: { presentation.style }, set: { presentation.select($0) })) {
-                    ForEach(RecordPlayerStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                Text("Repite el mismo ⌘número para alternar de estilo.").font(.caption).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.fixed(134)), GridItem(.fixed(134))], spacing: 8) {
                     ForEach(RecordPlayerPalette.allCases) { item in
                         ambienceButton(item)
@@ -538,7 +442,7 @@ struct RecordPlayerLayout: Equatable {
     }
 
     /// Progress on its own line; below, three groups: mode, transport and extras.
-    private func studioBar(_ snapshot: MediaSnapshot?, ticking: Bool) -> some View {
+    private func playbackBar(_ snapshot: MediaSnapshot?, ticking: Bool) -> some View {
         VStack(spacing: 8) {
             if let error = music.error {
                 Text(error).font(.caption).foregroundStyle(accent).lineLimit(2)
@@ -565,7 +469,6 @@ struct RecordPlayerLayout: Equatable {
                         if snapshot.source == .appleMusic, !snapshot.trackID.hasPrefix("mediaremote:") {
                             StudioFavoriteButton(palette: palette, trackID: snapshot.trackID)
                         }
-                        StudioSleepButton(palette: palette, music: music)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 10) {
@@ -580,7 +483,7 @@ struct RecordPlayerLayout: Equatable {
                                 .font(.caption.monospacedDigit()).foregroundStyle(ink.opacity(0.65)).fixedSize()
                                 .help(battery.name)
                         }
-                        RecordQueuePlaylistButton(studio: palette) {
+                        RecordQueuePlaylistButton(palette: palette) {
                             shuffleOn = false
                             changerEpoch += 1
                         }
@@ -616,8 +519,8 @@ struct RecordPlayerLayout: Equatable {
             .help(label)
     }
 
-    @ViewBuilder private var shuffleButton: some View {
-        let button = Button {
+    private var shuffleButton: some View {
+        Button {
             toggleShuffle()
         } label: {
             Group {
@@ -629,7 +532,7 @@ struct RecordPlayerLayout: Equatable {
             }
             .frame(minWidth: 24, minHeight: 32)
         }
-        .buttonBorderShape(.capsule)
+        .buttonStyle(StudioButtonStyle(palette: palette, active: shuffleOn))
         .disabled(shuffleBusy)
         .accessibilityLabel(shuffleOn ? "Desactivar aleatorio" : "Activar aleatorio")
         .accessibilityValue(shuffleOn ? "Activado" : "Desactivado")
@@ -641,19 +544,6 @@ struct RecordPlayerLayout: Equatable {
             if let enabled = try? await music.shuffle() {
                 shuffleOn = enabled
             }
-        }
-        if studio {
-            button.buttonStyle(StudioButtonStyle(palette: palette, active: shuffleOn))
-        } else if #available(macOS 26.0, *), !reduceTransparency {
-            if shuffleOn {
-                button.buttonStyle(.glassProminent).tint(accent)
-            } else {
-                button.buttonStyle(.glass)
-            }
-        } else if shuffleOn {
-            button.buttonStyle(.borderedProminent).tint(accent)
-        } else {
-            button.buttonStyle(.bordered)
         }
     }
 
@@ -683,35 +573,6 @@ struct RecordPlayerLayout: Equatable {
         }
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    @ViewBuilder private func playbackMaterial<Content: View>(_ content: Content) -> some View {
-        let shape = Capsule()
-        if reduceTransparency {
-            content.background(Color(white: 0.15), in: shape)
-        } else if #available(macOS 26.0, *) {
-            RecordPlaybackGlass(content: content)
-        } else {
-            content.background(.regularMaterial, in: shape)
-        }
-    }
-
-    private func transport(playing: Bool) -> some View {
-        HStack(spacing: 6) {
-            playerButton { music.send(.previous) } label: {
-                Image(systemName: "backward.end.fill")
-            }
-            .accessibilityLabel("Canción anterior")
-            playerButton(tint: accent) { music.send(.playPause) } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.body.weight(.semibold))
-            }
-            .accessibilityLabel(playing ? "Pausar" : "Reproducir")
-            playerButton { music.send(.next) } label: {
-                Image(systemName: "forward.end.fill")
-            }
-            .accessibilityLabel("Siguiente canción")
-        }
     }
 
     @ViewBuilder private func playerButton<Label: View>(

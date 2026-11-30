@@ -1,67 +1,7 @@
 import SwiftUI
 import IslandCore
 
-// Piezas visuales del tocadiscos: cristal, ondas, vinilo y brazo.
-
-@available(macOS 26.0, *)
-struct RecordPlaybackGlass<Content: View>: NSViewRepresentable {
-    let content: Content
-
-    func makeNSView(context: Context) -> NSGlassEffectView {
-        let glass = NSGlassEffectView()
-        glass.style = .clear
-        glass.cornerRadius = 28
-        if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
-        let controls = NSHostingView(rootView: content)
-        controls.autoresizingMask = [.width, .height]
-        glass.contentView = controls
-        return glass
-    }
-
-    func updateNSView(_ glass: NSGlassEffectView, context: Context) {
-        (glass.contentView as? NSHostingView<Content>)?.rootView = content
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSGlassEffectView, context: Context) -> CGSize? {
-        let fittingHeight = nsView.contentView?.fittingSize.height ?? 0
-        return CGSize(width: min(proposal.width ?? 560, 560), height: max(56, fittingHeight))
-    }
-}
-
-struct RecordSoundWaves: View {
-    let diameter: CGFloat
-    let elapsed: Double
-    let accent: Color
-
-    // Each ring reuses the same outline. Only its size, angle and opacity change.
-    private static let outline = Path { path in
-        for sample in 0..<96 {
-            let angle = Double(sample) * 2 * .pi / 96
-            let radius = 1 + 0.007 * (sin(9 * angle) + 0.45 * sin(13 * angle))
-            let point = CGPoint(x: radius * cos(angle), y: radius * sin(angle))
-            if sample == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let cycle = elapsed / 3.2
-            for index in 0..<3 {
-                let offset = cycle + Double(index) / 3
-                let phase = offset.truncatingRemainder(dividingBy: 1)
-                let radius = diameter * (0.501 + 0.092 * phase)
-                let opacity = sin(.pi * phase) * (1 - 0.55 * phase)
-                let transform = CGAffineTransform(translationX: center.x, y: center.y)
-                    .rotated(by: phase * 2 * .pi / 9)
-                    .scaledBy(x: radius, y: radius)
-                let wave = Self.outline.applying(transform)
-                context.stroke(wave, with: .color(accent.opacity(0.56 * opacity)), lineWidth: 1.15)
-            }
-        }
-    }
-}
+// Piezas visuales del tocadiscos: vinilo y brazo.
 
 struct VinylRecord: View {
     let artwork: NSImage?

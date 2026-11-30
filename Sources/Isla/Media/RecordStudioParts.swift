@@ -1,12 +1,7 @@
 import SwiftUI
 import IslandCore
 
-// Piezas del estilo «Estudio» del tocadiscos (⌘⌥0–9).
-
-enum RecordPlayerStyle: String, CaseIterable {
-    case classic, studio
-    var title: String { self == .classic ? "Clásico" : "Estudio" }
-}
+// Botones, progreso y visualizador del tocadiscos.
 
 extension RecordPlayerPalette {
     /// Raised surface of the studio panels, between the background and the metal.
@@ -92,7 +87,9 @@ struct StudioSeekBar: View {
 struct RecordSpectrumRing: View {
     let diameter: CGFloat
     let accent: Color
-    let levels: () -> [Float]?
+    /// Reduce Motion: drawn once, not animated.
+    var still = false
+    let levels: (Date) -> [Float]
     @State private var smoother = Smoother()
 
     nonisolated static let bars = 96
@@ -107,11 +104,23 @@ struct RecordSpectrumRing: View {
         }
     }
 
+    /// A made-up spectrum for when the audio is not going through Isla.
+    nonisolated static func idleLevels(at time: Double) -> [Float] {
+        let time = time.isFinite ? time : 0
+        let beat = pow(1 - (time * 1.9 - (time * 1.9).rounded(.down)), 2)
+        return (0..<bars / 2).map { index in
+            let band = Double(index), high = band / Double(bars / 2 - 1)
+            let value = 0.28 + 0.32 * beat * (1 - high) + 0.18 * sin(time * 3.1 + band * 0.9)
+                + 0.14 * sin(time * 5.3 - band * 1.7) + 0.08 * sin(time * 8.7 + band * 0.37)
+            return Float(min(1, max(0.03, value)))
+        }
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { context in
             Canvas { canvas, size in
-                _ = context.date
-                smoother.step(levels() ?? [])
+                let target = levels(context.date)
+                if still { smoother.values = target } else { smoother.step(target) }
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 let inner = diameter * 0.514
                 for bar in 0..<Self.bars {
@@ -177,82 +186,5 @@ actor MusicFavorite {
             throw MusicFailure(message: "Música no permite marcar esta canción.")
         }
         return value
-    }
-}
-
-struct StudioSleepButton: View {
-    let palette: RecordPlayerPalette
-    let music: AppleMusicService
-    @ObservedObject private var timer = SleepTimer.shared
-    @State private var isOpen = false
-    @AppStorage("recordPlayer.sleepMinutes") private var minutes = 30
-
-    var body: some View {
-        Button { isOpen.toggle() } label: {
-            HStack(spacing: 5) {
-                Image(systemName: timer.plan == nil ? "moon" : "moon.fill")
-                if let plan = timer.plan {
-                    Text(Self.label(plan, remaining: timer.remaining)).font(.caption.weight(.semibold).monospacedDigit())
-                }
-            }
-            .padding(.horizontal, timer.plan == nil ? 0 : 8)
-            .fixedSize()
-        }
-        .buttonStyle(StudioButtonStyle(palette: palette, active: timer.plan != nil))
-        .accessibilityLabel("Parar la música más tarde")
-        .accessibilityValue(timer.plan.map { Self.label($0, remaining: timer.remaining) } ?? "Desactivado")
-        .help("Parar la música después de un tiempo o de unas canciones")
-        .popover(isPresented: $isOpen, arrowEdge: .top) { panel }
-    }
-
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Parar la música").font(.headline)
-            if let plan = timer.plan {
-                HStack {
-                    Label(Self.summary(plan, remaining: timer.remaining), systemImage: "moon.fill").foregroundStyle(palette.accent)
-                    Spacer()
-                    Button("Quitar") { timer.cancel() }
-                }
-            }
-            if let problem = timer.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
-            Text("Por tiempo").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                ForEach([15, 30, 45, 60], id: \.self) { value in
-                    Button("\(value)") { begin(.minutes(value)) }
-                }
-                Text("min").foregroundStyle(.secondary)
-            }
-            Stepper("Otro: \(minutes) min", value: $minutes, in: 1...240, step: minutes < 10 ? 1 : 5)
-            Button("Parar en \(minutes) min") { begin(.minutes(minutes)) }
-            Divider()
-            Text("Por canciones").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                Button("Al acabar esta") { begin(.songs(1)) }
-                Button("2") { begin(.songs(2)) }
-                Button("3") { begin(.songs(3)) }
-                Button("5") { begin(.songs(5)) }
-            }
-            Text("Baja el volumen en los últimos 12 segundos, pausa y lo devuelve a su nivel.").font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(14)
-        .frame(width: 290, alignment: .leading)
-    }
-
-    private func begin(_ mode: SleepPlan.Mode) {
-        timer.start(mode, music: music)
-        isOpen = false
-    }
-
-    static func label(_ plan: SleepPlan, remaining: TimeInterval?) -> String {
-        if plan.songsLeft > 1 { return "\(plan.songsLeft) ♪" }
-        guard let remaining else { return "…" }
-        let total = max(0, Int(remaining.rounded(.up)))
-        return total >= 3600 ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
-            : String(format: "%d:%02d", total / 60, total % 60)
-    }
-
-    static func summary(_ plan: SleepPlan, remaining: TimeInterval?) -> String {
-        plan.songsLeft > 1 ? "Quedan \(plan.songsLeft) canciones" : "Para en \(label(plan, remaining: remaining))"
     }
 }

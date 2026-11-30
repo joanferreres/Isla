@@ -35,9 +35,9 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 
 - Fuente automática o selección manual de Apple Music / Spotify.
 - Carátula, título, artista, progreso, búsqueda de posición, volumen, aleatorio y controles de reproducción en ambas apps.
-- Tocadiscos a ventana completa: vinilo animado, brazo, ondas y ambientes <kbd>⌘0</kbd>–<kbd>⌘9</kbd>.
+- Tocadiscos a ventana completa: vinilo animado, brazo, visualizador y ambientes <kbd>⌘0</kbd>–<kbd>⌘9</kbd>.
 - **Selector de discos** en el borde izquierdo: gira con el trackpad, abanico al pasar el cursor, clic en un disco para cargarlo.
-- Dos estilos: **Clásico** y **Estudio**. Repite el mismo <kbd>⌘</kbd>número para alternar; <kbd>⌥⌘</kbd>número va directo a Estudio. Estudio tiene bandeja de discos, visualizador, temporizador, favorita y progreso arrastrable.
+- Favorita y progreso arrastrable en la barra inferior.
 - Teclado: espacio, ← →, ↑ ↓.
 - Mesa DJ: volumen, Graves / Medios / Agudos y presets (los de Música, aplicados por Isla; también en Spotify).
 - Estilo **Adaptative**: EQ automático que analiza el audio en tu Mac (sin IA ni API) y ajusta graves, medios y agudos en cada canción.
@@ -148,7 +148,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.90**.
+**Isla 0.8.91**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

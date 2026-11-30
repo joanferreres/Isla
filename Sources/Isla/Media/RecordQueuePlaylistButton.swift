@@ -2,13 +2,12 @@ import SwiftUI
 
 /// Picks a Music playlist and starts it as the active queue.
 struct RecordQueuePlaylistButton: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var service = MusicPlaylistService()
     @State private var isOpen = false
     @State private var playlists: [MusicPlaylist]?
     @State private var error: String?
     @State private var starting: String?
-    var studio: RecordPlayerPalette?
+    let palette: RecordPlayerPalette
     var onStarted: (() -> Void)?
 
     var body: some View {
@@ -59,19 +58,12 @@ struct RecordQueuePlaylistButton: View {
             }
     }
 
-    @ViewBuilder private var styledButton: some View {
-        let button = Button { isOpen.toggle() } label: {
-            Image(systemName: studio == nil ? "music.note.list" : "list.bullet")
+    private var styledButton: some View {
+        Button { isOpen.toggle() } label: {
+            Image(systemName: "list.bullet")
                 .frame(minWidth: 24, minHeight: 32)
         }
-        .buttonBorderShape(.capsule)
-        if let studio {
-            button.buttonStyle(StudioButtonStyle(palette: studio))
-        } else if #available(macOS 26.0, *), !reduceTransparency {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .buttonStyle(StudioButtonStyle(palette: palette))
     }
 
     private func load() async {

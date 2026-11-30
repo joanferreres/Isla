@@ -13,66 +13,18 @@ import IslandCore
         XCTAssertNil(ring.recent(1500))
     }
 
-    func testSleepTimerReallyPausesEvenIfThePlayerIgnoresTheFirstOrder() async throws {
-        let reader = StubbornReader(ignoring: 2)
-        let music = AppleMusicService(reader: reader)
-        let timer = SleepTimer(tick: .milliseconds(20))
-        // No snapshot, and playback "disconnected" as when the screen sleeps: it must still stop the music.
-        timer.start(.minutes(0), music: music)
-        for _ in 0..<400 where timer.plan != nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNil(timer.plan)
-        XCTAssertNil(timer.problem)
-        let playing = await reader.playing
-        XCTAssertFalse(playing)
-    }
-
-    func testSleepTimerFadesAndRestoresTheVolume() async throws {
-        let reader = StubbornReader(ignoring: 0)
-        let music = AppleMusicService(reader: reader)
-        music.state.update(MediaSnapshot(trackID: "a", title: "", artist: "", playing: true, position: 8, duration: 10))
-        music.receivedAt = Date()
-        let timer = SleepTimer(tick: .milliseconds(100))
-        timer.start(.songs(1), music: music)
-        for _ in 0..<600 where timer.plan != nil { try await Task.sleep(for: .milliseconds(10)) }
-        let playing = await reader.playing, volumes = await reader.volumes
-        XCTAssertFalse(playing)
-        XCTAssertLessThan(volumes.min() ?? 80, 30)
-        XCTAssertEqual(volumes.last, 80)
-    }
-
-    func testCancellingTheTimerLeavesTheMusicPlaying() async throws {
-        let reader = StubbornReader(ignoring: 0)
-        let timer = SleepTimer(tick: .milliseconds(20))
-        timer.start(.minutes(5), music: AppleMusicService(reader: reader))
-        timer.cancel()
-        try await Task.sleep(for: .milliseconds(100))
-        let playing = await reader.playing
-        XCTAssertTrue(playing)
-    }
-
-    func testSameShortcutTwiceSwapsTheStyle() {
-        let presentation = RecordPlayerPresentation()
-        let before = (presentation.palette, presentation.style)
-        defer { presentation.select(before.0); presentation.select(before.1) }
-        presentation.select(RecordPlayerStyle.classic); presentation.select(RecordPlayerPalette.noir)
-        presentation.choose(.blue, style: nil)
-        XCTAssertEqual(presentation.style, .classic)
-        presentation.choose(.blue, style: nil)
-        XCTAssertEqual(presentation.style, .studio)
-        presentation.choose(.ruby, style: nil)
-        XCTAssertEqual(presentation.style, .studio)
-        presentation.choose(.ruby, style: nil)
-        XCTAssertEqual(presentation.style, .classic)
-        presentation.choose(.ruby, style: .studio)
-        presentation.choose(.ruby, style: .studio)
-        XCTAssertEqual(presentation.style, .studio)
-    }
-
     func testOwnPresetsSkipTheFactoryOnes() {
         let text = "Manual|0|0|0|0|0|0|0|0|0|0\nRock|500|400|300|150|-50|-100|50|250|350|450\nMío|100|0|0|0|0|0|0|0|0|-1500\nroto|1\n"
         let own = MusicPresets.parse(text)
         XCTAssertEqual(Array(own.keys), ["Mío"])
         XCTAssertEqual(own["Mío"]?.last, -12)
+    }
+
+    func testRingMovesWithoutTheEqualizer() {
+        let first = RecordSpectrumRing.idleLevels(at: 10), later = RecordSpectrumRing.idleLevels(at: 10.2)
+        XCTAssertEqual(first.count, RecordSpectrumRing.bars / 2)
+        XCTAssertNotEqual(first, later)
+        for time in [0, 10, 3599.7, .nan] { XCTAssertTrue(RecordSpectrumRing.idleLevels(at: time).allSatisfy { (0.03...1).contains($0) }) }
     }
 
     func testStudioSurfacesKeepTextReadable() {
@@ -97,27 +49,5 @@ import IslandCore
         }
         let x = luminance(a), y = luminance(b)
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
-    }
-}
-
-private actor StubbornReader: AppleMusicReading {
-    private(set) var playing = true
-    private(set) var volumes: [Int] = []
-    private var volumeLevel = 80
-    private var ignoring: Int
-    init(ignoring: Int) { self.ignoring = ignoring }
-    func isRunning() async -> Bool { true }
-    func read() async throws -> MediaSnapshot? { MediaSnapshot(trackID: "a", title: "", artist: "", playing: playing, position: 0, duration: 10) }
-    func cachedArtwork(trackID: String) async -> Data? { nil }
-    func rememberCachedArtwork(_ data: Data, for trackID: String) async {}
-    func adoptSystemArtwork(for trackID: String) async {}
-    func artwork(trackID: String) async throws -> Data? { nil }
-    func neighbors() async throws -> MusicNeighbors? { nil }
-    func send(_ command: MediaCommand) async throws {
-        if ignoring > 0 { ignoring -= 1 } else { playing = false }
-    }
-    func volume(_ value: Int?) async throws -> Int {
-        if let value { volumeLevel = value; volumes.append(value) }
-        return volumeLevel
     }
 }

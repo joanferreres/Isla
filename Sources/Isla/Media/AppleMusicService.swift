@@ -343,19 +343,6 @@ import IslandCore
         await refresh()
     }
 
-    /// Pauses and checks it: the player can be changing track just then and ignore the first order.
-    func pauseForCertain() async -> Bool {
-        for attempt in 0..<4 {
-            if attempt > 0 { try? await Task.sleep(for: .milliseconds(500)) }
-            try? await reader.send(.pause)
-            if let snapshot = try? await reader.read(), !snapshot.playing {
-                await refresh()
-                return true
-            }
-        }
-        return false
-    }
-
     func send(_ command: MediaCommand, trackID: String? = nil) {
         guard !permissionDenied else { return }
         switch command {

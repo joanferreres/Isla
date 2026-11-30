@@ -3,7 +3,7 @@ import XCTest
 
 final class RecordPlayerLayoutTests: XCTestCase {
     private func layout(_ width: CGFloat, _ height: CGFloat) -> RecordPlayerLayout {
-        RecordPlayerLayout(size: CGSize(width: width, height: height), selectorDiameter: min(320, max(220, height * 0.55)))
+        RecordPlayerLayout(size: CGSize(width: width, height: height), selectorDiameter: min(460, max(260, min(height * 0.62, width * 0.36))))
     }
 
     func testDiscIsCentredInNormalAndFullScreenWindows() {

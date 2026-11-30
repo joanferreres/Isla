@@ -7,7 +7,7 @@ struct ChangerDisc: View {
     let artwork: NSImage?
     let palette: RecordPlayerPalette
     let emphasized: Bool
-    /// Studio style: coloured stand-in while there is no cover.
+    /// Coloured stand-in while there is no cover.
     var placeholder: Color?
 
     var body: some View {

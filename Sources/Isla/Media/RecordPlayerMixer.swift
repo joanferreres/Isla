@@ -6,7 +6,6 @@ struct RecordPlayerMixer: View {
     @ObservedObject var preferences: PreferencesStore
     let palette: RecordPlayerPalette
     let active: Bool
-    var studio = false
     var volumeNudge = RecordPlayerPresentation.VolumeNudge()
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -28,7 +27,7 @@ struct RecordPlayerMixer: View {
             HStack(spacing: 15) {
                 VStack(spacing: 7) {
                     ForEach(MixerBand.allCases, id: \.self) { band in
-                        EQKnob(title: band.title, gain: eq.gains[band], accent: palette.accent, showsValueArc: studio) { value in
+                        EQKnob(title: band.title, gain: eq.gains[band], accent: palette.accent) { value in
                             adjust(value, band: band)
                         }
                         .disabled(!active)
@@ -48,11 +47,6 @@ struct RecordPlayerMixer: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, studio ? 22 : 0)
-        .padding(.horizontal, studio ? 4 : 0)
-        .background {
-            if studio { RoundedRectangle(cornerRadius: 44, style: .continuous).fill(palette.panel) }
-        }
         .onChange(of: volumeNudge) { _, nudge in
             if let volume { setVolume(volume + nudge.delta) }
         }
@@ -154,7 +148,7 @@ struct RecordPlayerMixer: View {
                     Capsule().fill(.black.opacity(0.85))
                         .strokeBorder(palette.metal.opacity(0.3), lineWidth: 1)
                         .frame(width: 9)
-                    if studio, volume != nil {
+                    if volume != nil {
                         Capsule().fill(palette.accent)
                             .frame(width: 5, height: max(5, travel * level))
                             .frame(maxHeight: .infinity, alignment: .bottom)

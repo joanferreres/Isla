@@ -9,10 +9,9 @@ struct RecordDiscChanger: View {
     let diameter: CGFloat
     let currentTitle: String?
     let currentArtist: String?
-    var studio = false
     /// Cover already on the platter, for the song that is playing.
     var currentArtwork: NSImage?
-    /// Studio labels may reach this far from the window's left edge.
+    /// Labels may reach this far from the window's left edge.
     var labelLimit: CGFloat = 0
     /// Shown open from the start (tests).
     var startsOpen = false
@@ -47,13 +46,13 @@ struct RecordDiscChanger: View {
     private var tracks: [MusicCassetteTrack] { catalog?.tracks ?? [] }
 
     /// Rest vs hover: spacing and orbit only — discs never tip edge-on.
-    private var slotSpacing: Double { Double(studio ? 17 + 24 * fan : 24 + 28 * fan) } // 24° → 52°
-    private var radius: CGFloat { diameter * (studio ? 0.2 + 0.1 * fan : 0.32 + 0.12 * fan) } // 0.32 → 0.44
-    private var discSize: CGFloat { diameter * (studio ? 0.21 : 0.24) }
-    /// Studio: the whole tray grows from a small closed stack to the open carousel.
-    private var trayScale: CGFloat { studio ? 0.6 + 0.4 * fan : 1 }
+    private var slotSpacing: Double { Double(17 + 24 * fan) } // 17° → 41°
+    private var radius: CGFloat { diameter * (0.2 + 0.1 * fan) }
+    private var discSize: CGFloat { diameter * 0.21 }
+    /// The whole tray grows from a small closed stack to the open carousel.
+    private var trayScale: CGFloat { 0.6 + 0.4 * fan }
     /// How far the tray reaches from the window's edge.
-    private var reach: CGFloat { studio ? diameter * (0.215 + 0.275 * fan) : diameter * 0.5 }
+    private var reach: CGFloat { diameter * (0.215 + 0.275 * fan) }
 
     private var frontIndex: Int {
         guard !tracks.isEmpty else { return 0 }
@@ -69,7 +68,7 @@ struct RecordDiscChanger: View {
 
     var body: some View {
         ZStack {
-            if studio { tray } else { ringWell }
+            tray
             if loading {
                 ProgressView().controlSize(.small)
                     .offset(x: diameter * 0.22)
@@ -79,10 +78,10 @@ struct RecordDiscChanger: View {
                     .foregroundStyle(palette.ink.opacity(0.65))
                     .multilineTextAlignment(.center)
                     .frame(width: diameter * 0.4)
-                    .offset(x: studio ? reach + 14 + diameter * 0.2 : diameter * 0.22)
+                    .offset(x: reach + 14 + diameter * 0.2)
             } else {
                 carousel.scaleEffect(trayScale)
-                if studio { studioLabels } else { selectionTitle }
+                labels
                 if busy {
                     ProgressView().controlSize(.small)
                         .offset(x: diameter * 0.22)
@@ -138,25 +137,6 @@ struct RecordDiscChanger: View {
         }
     }
 
-    private var ringWell: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(palette.metal.opacity(studio ? 0.2 * fan : 0.12 + 0.2 * fan), lineWidth: 1.2)
-            // Soft well shadow so the fan reads against the panel.
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [.black.opacity(0.35 * fan), .clear],
-                        center: .center,
-                        startRadius: diameter * 0.08,
-                        endRadius: diameter * 0.48
-                    )
-                )
-        }
-        .frame(width: diameter * 0.94, height: diameter * 0.94)
-        .allowsHitTesting(false)
-    }
-
     private var carousel: some View {
         let count = tracks.count
         let spacing = slotSpacing
@@ -169,7 +149,7 @@ struct RecordDiscChanger: View {
                 let depth = cos(theta)
                 let atFront = abs(entry.delta) < 0.45
                 // Flat to camera — only mild scale/opacity for depth, never rotation3D yaw.
-                let scale = atFront ? (studio ? 1.12 + 0.28 * fan : 1.06) : studio ? 0.88 : max(0.82, 0.9 + 0.1 * depth)
+                let scale = atFront ? 1.12 + 0.28 * fan : 0.88
                 Button {
                     play(entry.track, selecting: entry.index)
                 } label: {
@@ -177,12 +157,11 @@ struct RecordDiscChanger: View {
                         artwork: cover(entry.track),
                         palette: palette,
                         emphasized: atFront,
-                        placeholder: studio ? palette.placeholder(entry.index) : nil
+                        placeholder: palette.placeholder(entry.index)
                     )
                     .frame(width: size, height: size)
                     .scaleEffect(scale)
-                    .brightness(studio ? -0.28 * (1 - max(0, depth)) : 0)
-                    .opacity(studio ? 1 : 0.4 + 0.6 * max(0.2, depth))
+                    .brightness(-0.28 * (1 - max(0, depth)))
                     .shadow(
                         color: .black.opacity(atFront ? 0.45 : 0.2),
                         radius: atFront ? 8 : 3,
@@ -201,42 +180,12 @@ struct RecordDiscChanger: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: fan)
     }
 
-    private var selectionTitle: some View {
-        Group {
-            if let frontTrack, !loading {
-                let angle = -60.0 * .pi / 180
-                let orbit = diameter * 0.52
-                let furtherRight = diameter * 0.18
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(frontTrack.title)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(2)
-                    if !frontTrack.artist.isEmpty {
-                        Text(frontTrack.artist)
-                            .font(.caption2)
-                            .lineLimit(1)
-                    }
-                }
-                .foregroundStyle(.white)
-                .compositingGroup()
-                .blendMode(.difference)
-                .frame(width: max(100, diameter * 0.42), alignment: .leading)
-                .offset(
-                    x: orbit * CGFloat(cos(angle)) + furtherRight,
-                    y: orbit * CGFloat(sin(angle))
-                )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
-    }
-
     private func isCurrent(_ track: MusicCassetteTrack) -> Bool {
         track.title == currentTitle && (currentArtist == nil || currentArtist == track.artist)
     }
 
     private func cover(_ track: MusicCassetteTrack) -> NSImage? {
-        artworks[track.id] ?? (studio && isCurrent(track) ? currentArtwork : nil)
+        artworks[track.id] ?? (isCurrent(track) ? currentArtwork : nil)
     }
 
     /// The round tray the discs come out of; half of it is past the window's edge.
@@ -250,7 +199,7 @@ struct RecordDiscChanger: View {
     }
 
     /// Closed: the disc in front. Open: also what follows and where you are in the playlist.
-    private var studioLabels: some View {
+    private var labels: some View {
         let start = reach + 16
         let width = min(200, labelLimit - start)
         return Group {

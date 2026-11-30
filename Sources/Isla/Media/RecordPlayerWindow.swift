@@ -8,24 +8,9 @@ import SwiftUI
     @Published private(set) var desktopEnabled = UserDefaults.standard.bool(forKey: "recordPlayer.desktopEnabled")
     @Published private(set) var palette = UserDefaults.standard.string(forKey: "recordPlayer.palette")
         .flatMap(RecordPlayerPalette.init(rawValue:)) ?? .blue
-    @Published private(set) var style = UserDefaults.standard.string(forKey: "recordPlayer.style")
-        .flatMap(RecordPlayerStyle.init(rawValue:)) ?? .classic
     struct VolumeNudge: Equatable { var id = 0; var delta = 0 }
     @Published private(set) var volumeNudge = VolumeNudge()
     func nudgeVolume(_ delta: Int) { volumeNudge = VolumeNudge(id: volumeNudge.id + 1, delta: delta) }
-
-    /// ⌘ and a number picks the colour; again on the same colour swaps the style. ⌥⌘ goes straight to Estudio.
-    func choose(_ palette: RecordPlayerPalette, style: RecordPlayerStyle?) {
-        if let style { select(style) }
-        else if self.palette == palette { select(self.style == .classic ? .studio : .classic) }
-        select(palette)
-    }
-
-    func select(_ style: RecordPlayerStyle) {
-        guard self.style != style else { return }
-        self.style = style
-        UserDefaults.standard.set(style.rawValue, forKey: "recordPlayer.style")
-    }
 
     var onPaletteChange: ((RecordPlayerPalette) -> Void)?
 
@@ -43,7 +28,7 @@ import SwiftUI
 }
 
 private final class RecordPlayerNativeWindow: NSWindow {
-    var selectPalette: ((RecordPlayerPalette, RecordPlayerStyle?) -> Void)?
+    var selectPalette: ((RecordPlayerPalette) -> Void)?
     /// Space and arrows; true when used.
     var handleKey: ((UInt16) -> Bool)?
 
@@ -55,9 +40,9 @@ private final class RecordPlayerNativeWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if isKeyWindow, modifiers == .command || modifiers == [.command, .option], let selectPalette,
+        if isKeyWindow, modifiers == .command, let selectPalette,
            let palette = RecordPlayerPalette.allCases.first(where: { $0.shortcut == event.charactersIgnoringModifiers }) {
-            selectPalette(palette, modifiers == .command ? nil : .studio)
+            selectPalette(palette)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -163,8 +148,8 @@ private final class RecordPlayerDesktopPanel: NSPanel {
         window.titlebarAppearsTransparent = true
         window.isOpaque = true
         window.backgroundColor = presentation.palette.background
-        window.selectPalette = { [weak presentation] palette, style in
-            presentation?.choose(palette, style: style)
+        window.selectPalette = { [weak presentation] palette in
+            presentation?.select(palette)
         }
         window.handleKey = { [weak self] key in
             guard let self, self.music.enabled, let track = self.music.state.snapshot?.trackID else { return false }
