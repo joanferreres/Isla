@@ -71,8 +71,13 @@ public struct AgentQuestion: Sendable, Equatable, Identifiable {
 
     /// Whether a new transcript line shows that the question is no longer waiting.
     public func isAnswered(by line: Data) -> Bool {
-        guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-              row["type"] as? String == "user", row["isSidechain"] as? Bool != true, row["isMeta"] as? Bool != true,
+        guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return false }
+        // Answered while the turn was still being written: the message waits in the queue.
+        if row["type"] as? String == "queue-operation", row["operation"] as? String == "enqueue" {
+            let text = row["content"] as? String ?? ""
+            return !isTool && !text.isEmpty && !text.hasPrefix("<")
+        }
+        guard row["type"] as? String == "user", row["isSidechain"] as? Bool != true, row["isMeta"] as? Bool != true,
               let content = (row["message"] as? [String: Any])?["content"] else { return false }
         let blocks = content as? [[String: Any]] ?? []
         let results = blocks.filter { $0["type"] as? String == "tool_result" }

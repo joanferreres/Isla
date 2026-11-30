@@ -22,6 +22,8 @@ import IslandCore
  var onQuestion:((AgentQuestion) -> Void)?
  /// True when another alert has just covered this turn.
  var alreadyAnnounced:((TurnCompletion) -> Bool)?
+ /// True while the user is looking at that AI's app: it needs no alert.
+ var isInFront:(AlertSource) -> Bool={ _ in false }
  var soundEnabled=true
  var completionHighlightEnabled=true
  var completionNoticeEnabled=true
@@ -33,8 +35,11 @@ import IslandCore
  if soundEnabled { playSound() }
  }
  func announce(_ completion:TurnCompletion) {
- if completionNoticeEnabled { latest=completion };onCompletion?(completion)
- if alreadyAnnounced?(completion) != true { previewNotification(source:completion.source ?? .codex) }
+ onCompletion?(completion)
+ let announced=alreadyAnnounced?(completion) == true,source=completion.source ?? .codex
+ guard !isInFront(source) else { return }
+ if completionNoticeEnabled { latest=completion }
+ if !announced { previewNotification(source:source) }
  Task { try? await Task.sleep(for:.seconds(5));if latest == completion { latest=nil } }
  }
  func connect() { guard !enabled else { return };enabled=true;generation += 1;timer=Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in Task { @MainActor in await self?.refresh() } };timer?.tolerance=0.4;Task { await refresh() } }
@@ -60,12 +65,8 @@ import IslandCore
  if activeCount != tracker.active.count { activeCount=tracker.active.count }
  }
  func open(_ source:AlertSource) {
- let bundle:String
- switch source { case .codex:bundle="com.openai.codex";case .claude:bundle="com.anthropic.claudefordesktop";case .cursor:bundle="com.todesktop.230313mzl4w4u92"
- case .antigravity:
- let ids=["com.google.antigravity","com.google.antigravity-ide"]
- bundle=ids.first { !NSRunningApplication.runningApplications(withBundleIdentifier:$0).isEmpty } ?? ids.first { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) != nil } ?? ids[0]
- }
+ let ids=source.bundleIDs
+ let bundle=ids.first { !NSRunningApplication.runningApplications(withBundleIdentifier:$0).isEmpty } ?? ids.first { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) != nil } ?? ids[0]
  if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle) { NSWorkspace.shared.open(url) }
  }
  func openCodex() { if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.openai.codex") { NSWorkspace.shared.open(url) } }

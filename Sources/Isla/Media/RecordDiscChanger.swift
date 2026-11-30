@@ -115,7 +115,6 @@ struct RecordDiscChanger: View {
             hovering = inside
             setFan(inside || turning ? 1 : 0)
         }
-        .help(frontTrack.map { "\($0.title) — pasa el cursor para abrir el abanico; clic para reproducir" } ?? "Cambiador de discos")
         .onAppear { if startsOpen { fan = 1 } }
         .task(id: "\(currentTitle ?? "")|\(currentArtist ?? "")") { await reload() }
         .onDisappear {

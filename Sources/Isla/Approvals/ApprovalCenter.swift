@@ -22,6 +22,8 @@ import IslandCore
     var onQuestion: ((AgentQuestion) -> Void)?
     /// False in "Sin avisos": requests are handed straight back to their app.
     var enabled = true { didSet { if !enabled { dismissAll() } } }
+    /// True while the user is looking at that AI's app, which asks by itself.
+    var isInFront: (AlertSource) -> Bool = { _ in false }
     var onArrival: ((ApprovalRequest) -> Void)?
 
     private let timeout: Duration
@@ -52,17 +54,24 @@ import IslandCore
     }
 
     func show(_ question: AgentQuestion, reply: ((Data?) -> Void)? = nil) {
-        guard enabled else { reply?(nil); return }
-        // The hook and the session log bring the same question: keep the one that can answer.
-        if reply == nil, questionReply != nil, self.question?.text == question.text { return }
+        guard enabled, !isInFront(question.source) else { reply?(nil); return }
+        // The hook and the session log bring the same question: keep the one that can answer, and
+        // watch with the one that knows which tool result answers it.
+        if reply == nil, questionReply != nil, self.question?.text == question.text { watch(question); return }
         let repeated = self.question?.text == question.text && self.question?.session == question.session
         questionReply?(nil)
         questionReply = reply
         answering = false
         answerProblem = nil
         self.question = question
-        questionTimer?.cancel()
         announced = question.session.isEmpty ? nil : (question.session, Date().addingTimeInterval(60))
+        watch(question)
+        if !repeated { onQuestion?(question) }
+    }
+
+    /// Takes the card away when the session log shows an answer, or after a minute.
+    private func watch(_ question: AgentQuestion) {
+        questionTimer?.cancel()
         questionTimer = Task { [weak self] in
             let watcher = question.transcript.map(TranscriptWatcher.init)
             for _ in 0..<60 {
@@ -73,7 +82,12 @@ import IslandCore
             }
             self?.dismissQuestion()
         }
-        if !repeated { onQuestion?(question) }
+    }
+
+    /// The user went to that AI's app: what was waiting here is handed back to it.
+    func cameToFront(_ source: AlertSource) {
+        if question?.source == source, !answering { dismissQuestion() }
+        for request in pending where request.source == source { resolve(request.id, nil) }
     }
 
     func show(_ alert: UsageAlert) {
@@ -138,7 +152,7 @@ import IslandCore
     }
 
     func submit(_ request: ApprovalRequest, reply: @escaping (ApprovalDecision?) -> Void) {
-        guard enabled, pending.count < 10 else { reply(nil); return }
+        guard enabled, !isInFront(request.source), pending.count < 10 else { reply(nil); return }
         pending.append(request)
         replies[request.id] = reply
         let id = request.id, timeout = timeout

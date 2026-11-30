@@ -63,6 +63,13 @@ import IslandCore
         _ = await reader.scan()
         let fresh = await reader.takeQuestions()
         XCTAssertEqual(fresh.map(\.text), ["¿Sigo?"])
+        let again = try FileHandle(forWritingTo: log)
+        try again.seekToEnd()
+        try again.write(contentsOf: line + Data(#"{"type":"user","message":{"content":"sí"}}"#.utf8 + [10]))
+        try again.close()
+        _ = await reader.scan()
+        let answered = await reader.takeQuestions()
+        XCTAssertTrue(answered.isEmpty, "already answered in the app")
     }
 
     func testQuestionClosesWhenAnsweredAndSilencesItsTurnEnd() async throws {
@@ -109,6 +116,41 @@ import IslandCore
             XCTAssertEqual(center.question != nil, stays)
             XCTAssertEqual(center.answerProblem != nil, stays)
         }
+    }
+
+    func testNothingIsShownWhileTheUserIsInThatApp() async throws {
+        let center = ApprovalCenter(), activity = CodexActivityService(playSound: {})
+        var front: AlertSource? = .claude, alerts = 0, handedBack = 0, recorded = 0
+        center.isInFront = { $0 == front }
+        activity.isInFront = { $0 == front }
+        center.onQuestion = { _ in alerts += 1 }
+        center.onArrival = { _ in alerts += 1 }
+        activity.onCompletion = { _ in recorded += 1 }
+        let question = AgentQuestion(source: .claude, text: "¿Sigo?", options: ["Sí"])
+        let request = ApprovalRequest(source: .claude, tool: "Bash", project: "", detail: "ls")
+        let done = TurnCompletion(sessionID: "s", turnID: "t", timestamp: Date(), source: .claude)
+        center.show(question) { _ in handedBack += 1 }
+        center.submit(request) { XCTAssertNil($0); handedBack += 1 }
+        activity.announce(done)
+        XCTAssertNil(center.question)
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertNil(activity.completionPulse)
+        XCTAssertNil(activity.latest)
+        XCTAssertEqual([alerts, handedBack, recorded], [0, 2, 1])
+
+        // In another app everything arrives, and going to Claude takes it away.
+        front = .codex
+        center.show(question) { _ in handedBack += 1 }
+        center.submit(request) { XCTAssertNil($0); handedBack += 1 }
+        activity.announce(done)
+        XCTAssertEqual(alerts, 2)
+        XCTAssertNotNil(activity.completionPulse)
+        center.cameToFront(.codex)
+        XCTAssertNotNil(center.question)
+        center.cameToFront(.claude)
+        XCTAssertNil(center.question)
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertEqual(handedBack, 4)
     }
 
     func testOnlyKnownSpeakersGetTheSpeakerCurve() {

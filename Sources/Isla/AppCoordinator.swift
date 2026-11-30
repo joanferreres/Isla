@@ -34,6 +34,15 @@ import IslandCore
  UserDefaults.standard.set(true,forKey:"recordDesktopPreferenceMigrated")
  }
  AdaptiveEQController.shared.configure(preferences: preferences, music: music)
+ let isInFront:(AlertSource) -> Bool = { source in NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(source.bundleIDs.contains) ?? false }
+ approvals.isInFront=isInFront
+ activity.isInFront=isInFront
+ NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification).sink { [weak self] note in
+ guard let id=(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
+ let source=AlertSource.allCases.first(where:{ $0.bundleIDs.contains(id) }) else { return }
+ self?.approvals.cameToFront(source)
+ if let latest=self?.activity.latest,(latest.source ?? .codex) == source { self?.activity.latest=nil }
+ }.store(in:&integrationSubscriptions)
  approvals.onArrival = { [weak self] request in self?.activity.previewNotification(source:request.source) }
  activity.alreadyAnnounced = { [weak self] event in event.source == .claude && self?.approvals.consumeAnnounced(session:event.sessionID) == true }
  activity.onQuestion = { [weak self] question in if self?.preferences.value.claudeQuestionsEnabled == true { self?.approvals.show(question) } }

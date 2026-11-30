@@ -46,6 +46,8 @@ actor ClaudeSessionReader {
  guard let data=try? handle.read(upToCount:Int(min(size-cursor.offset,4*1024*1024))) else { continue }
  cursor.offset += UInt64(data.count)
  for line in cursor.buffer.append(data) {
+ // Already answered by the time it is read: nothing to show.
+ questions.removeAll { $0.transcript == url && $0.isAnswered(by:line) }
  if let question=AgentQuestion(transcriptLine:line,transcript:url) { questions.append(question) }
  if let completion=ClaudeTurnEvent.completion(line:line),seen.insert(completion.sessionID+":"+completion.turnID).inserted { result.append(completion) }
  }

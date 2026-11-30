@@ -81,6 +81,9 @@ final class ApprovalTests: XCTestCase {
         let box = try XCTUnwrap(question(row("mcp__ccd_turn__wrap_up", #"{"ask":"?"}"#)))
         XCTAssertFalse(box.isAnswered(by: data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}"#)))
         XCTAssertTrue(box.isAnswered(by: data(#"{"type":"user","message":{"content":"sí"}}"#)))
+        XCTAssertTrue(box.isAnswered(by: data(#"{"type":"queue-operation","operation":"enqueue","content":"sí"}"#)))
+        XCTAssertFalse(box.isAnswered(by: data(#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>x"}"#)))
+        XCTAssertFalse(ask.isAnswered(by: data(#"{"type":"queue-operation","operation":"enqueue","content":"sí"}"#)))
         XCTAssertFalse(box.isAnswered(by: data(#"{"type":"assistant","message":{"content":"x"}}"#)))
     }
 

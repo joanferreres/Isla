@@ -3,6 +3,15 @@ import Foundation
 public enum AlertSource:String,Codable,CaseIterable,Sendable {
  case codex,claude,cursor,antigravity
  public var title:String { switch self { case .codex:return "Codex";case .claude:return "Claude";case .cursor:return "Cursor";case .antigravity:return "Antigravity" } }
+ /// The apps where this AI is read and answered.
+ public var bundleIDs:[String] {
+ switch self {
+ case .codex:return ["com.openai.codex"]
+ case .claude:return ["com.anthropic.claudefordesktop"]
+ case .cursor:return ["com.todesktop.230313mzl4w4u92"]
+ case .antigravity:return ["com.google.antigravity","com.google.antigravity-ide"]
+ }
+ }
  /// Brand-like RGB (0…1): OpenAI green, Claude orange, Cursor purple, Antigravity blue.
  public var rgb:(r:Double,g:Double,b:Double) {
  switch self {
