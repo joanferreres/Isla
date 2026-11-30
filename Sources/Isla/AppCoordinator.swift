@@ -12,6 +12,7 @@ import IslandCore
  let statistics = StatisticsStore()
  let updates = AppUpdateService()
  let approvals = ApprovalCenter()
+ private let chatGPT = ChatGPTNotificationWatcher()
  private var approvalPanel:ApprovalPanelController?
  private lazy var recordPlayer = RecordPlayerWindow(music: music, preferences: preferences)
  private var updateMenuItem:NSMenuItem?
@@ -37,20 +38,21 @@ import IslandCore
  let isInFront:(AlertSource) -> Bool = { source in NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(source.bundleIDs.contains) ?? false }
  approvals.isInFront=isInFront
  activity.isInFront=isInFront
+ chatGPT.onNotification = { [weak self] in self?.activity.chatNotified() }
  NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification).sink { [weak self] note in
  guard let id=(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
  let source=AlertSource.allCases.first(where:{ $0.bundleIDs.contains(id) }) else { return }
  self?.approvals.cameToFront(source)
  if let latest=self?.activity.latest,(latest.source ?? .codex) == source { self?.activity.latest=nil }
  }.store(in:&integrationSubscriptions)
- approvals.onArrival = { [weak self] request in self?.activity.previewNotification(source:request.source) }
+ approvals.onArrival = { [weak self] request in self?.activity.notify(request.source) }
  activity.alreadyAnnounced = { [weak self] event in event.source == .claude && self?.approvals.consumeAnnounced(session:event.sessionID) == true }
  activity.onQuestion = { [weak self] question in if self?.preferences.value.claudeQuestionsEnabled == true { self?.approvals.show(question) } }
- approvals.onQuestion = { [weak self] question in self?.activity.previewNotification(source:question.source) }
+ approvals.onQuestion = { [weak self] question in self?.activity.notify(question.source) }
  approvalPanel=ApprovalPanelController(center:approvals,openApp:{ [weak self] in self?.activity.open($0) },openUsage:{ [weak self] in self?.displays?.open(section:"IA") })
  let usageAlerts=UsageAlertService.shared
  usageAlerts.announces = { [weak self] in self.map { $0.preferences.value.usageAlertsEnabled && $0.preferences.value.aiVisualEnabled } ?? false }
- usageAlerts.onAlert = { [weak self] alert in self?.approvals.show(alert);self?.activity.previewNotification(source:alert.source) }
+ usageAlerts.onAlert = { [weak self] alert in self?.approvals.show(alert);self?.activity.notify(alert.source) }
  usageAlerts.watch(codex:usage,accounts:AIUsageAccounts.shared)
  music.$state.sink { [weak self] state in self?.recordWidget.update(state) }.store(in:&integrationSubscriptions)
  activity.onCompletion = { [weak self] event in if (event.source ?? .codex) == .codex { self?.statistics.record(event) } }
@@ -80,6 +82,7 @@ import IslandCore
  self.activity.completionNoticeEnabled = value.aiVisualEnabled
  if !value.aiVisualEnabled { self.activity.latest=nil }
  self.approvals.enabled=value.aiVisualEnabled
+ self.chatGPT.enabled=value.codexEnabled && value.aiNotificationMode != .none
  self.activity.watchesCodex=value.codexEnabled;self.activity.watchesClaude=value.claudeEnabled;self.activity.watchesAntigravity=value.antigravityEnabled
  if old?.claudeEnabled != value.claudeEnabled || old?.codexEnabled != value.codexEnabled || old?.antigravityEnabled != value.antigravityEnabled { if value.codexEnabled || value.claudeEnabled || value.antigravityEnabled { self.activity.connect() } else { self.activity.disconnect() } }
  if old?.codexEnabled != value.codexEnabled { if value.codexEnabled { self.usage.connect() } else { self.usage.disconnect() } }
@@ -133,7 +136,7 @@ import IslandCore
  // Last, so the notification mode is already applied when the first request arrives.
  approvals.listen()
  }
- func applicationWillTerminate(_ notification:Notification) { approvals.stop() }
+ func applicationWillTerminate(_ notification:Notification) { approvals.stop();chatGPT.stop() }
  /// Static vector version of the app mark, legible at menu-bar size.
  private static func menuBarIcon(updateAvailable:Bool=false) -> NSImage {
  let image=NSImage(size:NSSize(width:24,height:18),flipped:false) { _ in

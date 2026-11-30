@@ -28,7 +28,54 @@ import IslandCore
  var completionHighlightEnabled=true
  var completionNoticeEnabled=true
  private let playSound:() -> Void
- init(playSound:@escaping () -> Void={(NSSound(named:"Glass")?.copy() as? NSSound)?.play()}) { self.playSound=playSound }
+ /// How long an alert has the notch to itself before another AI's is shown.
+ private let alertTime:Duration
+ private var showing:AlertSource?
+ private var waiting:[(source:AlertSource,completion:TurnCompletion?)]=[]
+ private var alertTask:Task<Void,Never>?
+ init(alertTime:Duration = .seconds(4),playSound:@escaping () -> Void={(NSSound(named:"Glass")?.copy() as? NSSound)?.play()}) { self.alertTime=alertTime;self.playSound=playSound }
+ /// ChatGPT repeats itself (a push, then its own notification) and also notifies local tasks: one alert for all.
+ private static let sameChat:TimeInterval=10
+ private var codexAlertAt=Date.distantPast
+ private var chatAlertAt=Date.distantPast
+ /// ChatGPT has just posted a notification.
+ func chatNotified(now:Date=Date()) {
+ guard now.timeIntervalSince(codexAlertAt) > Self.sameChat else { return }
+ codexAlertAt=now
+ guard !isInFront(.codex) else { return }
+ chatAlertAt=now
+ notify(.codex)
+ }
+ /// Alerts from different AIs take turns: shown at once, the second one would erase the first.
+ func notify(_ source:AlertSource,completion:TurnCompletion?=nil) {
+ guard showing == nil || (showing == source && waiting.isEmpty) else {
+ if let index=waiting.firstIndex(where:{ $0.source == source }) { if completion != nil { waiting[index].completion=completion } }
+ else { waiting.append((source,completion)) }
+ return
+ }
+ show(source,completion)
+ }
+ private func show(_ source:AlertSource,_ completion:TurnCompletion?) {
+ showing=source
+ if let completion { showNotice(completion) }
+ previewNotification(source:source)
+ alertTask?.cancel()
+ let alertTime=alertTime
+ alertTask=Task { [weak self] in
+ do { try await Task.sleep(for:alertTime) } catch { return }
+ guard let self else { return }
+ self.showing=nil
+ while !self.waiting.isEmpty {
+ let next=self.waiting.removeFirst()
+ if !self.isInFront(next.source) { self.show(next.source,next.completion);return }
+ }
+ }
+ }
+ private func showNotice(_ completion:TurnCompletion) {
+ guard completionNoticeEnabled else { return }
+ latest=completion
+ Task { try? await Task.sleep(for:.seconds(5));if latest == completion { latest=nil } }
+ }
  func previewNotification(source:AlertSource = .codex) {
  completionSource=source
  if completionHighlightEnabled { completionPulse=UUID() }
@@ -37,10 +84,10 @@ import IslandCore
  func announce(_ completion:TurnCompletion) {
  onCompletion?(completion)
  let announced=alreadyAnnounced?(completion) == true,source=completion.source ?? .codex
+ let chatAlerted=source == .codex && Date().timeIntervalSince(chatAlertAt) <= Self.sameChat
+ if source == .codex { codexAlertAt=Date() }
  guard !isInFront(source) else { return }
- if completionNoticeEnabled { latest=completion }
- if !announced { previewNotification(source:source) }
- Task { try? await Task.sleep(for:.seconds(5));if latest == completion { latest=nil } }
+ if announced || chatAlerted { showNotice(completion) } else { notify(source,completion:completion) }
  }
  func connect() { guard !enabled else { return };enabled=true;generation += 1;timer=Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in Task { @MainActor in await self?.refresh() } };timer?.tolerance=0.4;Task { await refresh() } }
  func pauseForSleep() { enabled=false;generation += 1;timer?.invalidate();timer=nil }

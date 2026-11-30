@@ -36,6 +36,11 @@ actor CodexSessionReader {
  files=Array(Set(candidates.sorted{$0.1 > $1.1}.prefix(128).map(\.0)).union(candidates.map(\.0).filter{cursors[$0] != nil}))
  cursors=cursors.filter{files.contains($0.key)};excluded=excluded.filter{files.contains($0.key)}
  }
+ /// Codex writes fractions of a second, which the plain formatter rejects.
+ private static func date(_ text:String) -> Date? {
+ let fractional=ISO8601DateFormatter();fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+ return fractional.date(from:text) ?? ISO8601DateFormatter().date(from:text)
+ }
  func scan() -> SessionScan {
  if baseline == nil { baseline=Date() };discover();var result=SessionScan(seed:[],events:[],found:0)
  for url in files {
@@ -66,7 +71,7 @@ actor CodexSessionReader {
  for line in replayBuffer.append(data) {
  guard let event=try? CodexEvent.decode(line:line,session:id) else { continue }
  let object=try? JSONSerialization.jsonObject(with:line) as? [String:Any]
- let timestamp=(object?["timestamp"] as? String).flatMap{ ISO8601DateFormatter().date(from:$0) }
+ let timestamp=(object?["timestamp"] as? String).flatMap(Self.date)
  if let timestamp,timestamp < (baseline ?? Date()) { result.seed.append(event) } else { result.events.append(event) }
  }
  }

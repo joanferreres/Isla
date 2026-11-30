@@ -57,6 +57,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Calendario del día, recordatorio previo al próximo evento.
 - Límites de Codex, Cursor, Claude y Antigravity (cuota por modelo, solo lectura local) en Inicio, con aviso azul al terminar un turno de Antigravity. Una cuenta conectada se mantiene visible; si la consulta falla muestra el último dato en gris.
 - Avisos de límite de IA al 80 % y al 95 %, aviso si el gasto se dispara y previsión de cuándo se agota (**Ajustes → IA → Avisos**).
+- Los avisos de varias IAs salen por turnos. Los chats de ChatGPT (que no dejan registro local) avisan cuando su app manda una notificación de macOS: Isla lee solo el momento, no el texto.
 - Permisos desde el notch (opcional): activa en **Ajustes → IA → Permisos** y aprueba o deniega lo que pidan Claude Code o Codex. Las preguntas de Claude Code también salen en el notch y se contestan desde ahí (interruptor aparte; para la caja de siguiente paso, Isla pulsa el botón en la app y necesita Accesibilidad). Los permisos se instalan como enganche en `~/.claude/settings.json` / `~/.codex/hooks.json` (en Codex hay que autorizarlo con `/hooks`). Solo aparece si el modo de la sesión pide permiso. No funciona en Cowork ni con Cursor o Antigravity.
 - Bandeja de archivos y AirDrop desde el notch.
 - Efecto opcional al cerrar la tapa (MacBook con sensor).
@@ -148,7 +149,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.91**.
+**Isla 0.8.92**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 
