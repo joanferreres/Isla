@@ -36,3 +36,28 @@ public struct IslandLayout {
  }
  public func visibleFrame(expanded:Bool,sideWidth:CGFloat=36) -> CGRect { let size=expanded ? openSize : compactSize(sideWidth:sideWidth); return CGRect(x:metrics.frame.midX-size.width/2,y:metrics.frame.maxY-size.height,width:size.width,height:size.height) }
 }
+/// Screens without a camera notch get a drawn one. Resting with nothing to show it is hidden, so
+/// it covers none of the menu bar; it grows out of the top edge under the pointer or for an alert.
+public enum VirtualNotch {
+ public static let width:CGFloat=180
+ /// Where the hidden notch grows from.
+ public static let handle=CGSize(width:120,height:8)
+ /// The menu bar's height, or a usual one when the screen has none (full screen, no Spaces menu bar).
+ public static func height(menuBar:CGFloat) -> CGFloat { menuBar >= 20 ? min(38,menuBar) : 28 }
+ public static func showsHandle(physicalNotch:Bool,expanded:Bool,sideWidth:CGFloat,peeking:Bool) -> Bool {
+ !physicalNotch && !expanded && sideWidth == 0 && !peeking
+ }
+}
+/// The one thing worth reading on a drawn notch when it appears, most urgent first; nil leaves it empty.
+public enum NotchTabInfo: Equatable, Sendable {
+ case working(String)
+ case event(title:String,start:Date,ongoing:Bool)
+ case limit(name:String,percent:Int)
+ public static func pick(now:Date,working:String?,events:[CalendarEvent],usage:[(name:String,percent:Double)]) -> NotchTabInfo? {
+ if let working { return .working(working) }
+ let soon=events.filter { !$0.allDay && $0.end > now && $0.start < now.addingTimeInterval(2*3600) }.min { $0.start < $1.start }
+ if let soon { return .event(title:soon.title,start:soon.start,ongoing:soon.start <= now) }
+ if let top=usage.filter({ $0.percent.isFinite && $0.percent >= 80 }).max(by:{ $0.percent < $1.percent }) { return .limit(name:top.name,percent:Int(min(100,top.percent))) }
+ return nil
+ }
+}

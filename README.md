@@ -29,7 +29,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Se abre al hacer clic dentro del notch (no al pasar el puntero).
 - Carátula y controles cuando Apple Music o Spotify están sonando.
 - Reparte el espacio entre música, calendario y actividad de IA.
-- Se puede fijar abierta y mostrar en una o todas las pantallas.
+- Se puede fijar abierta y mostrar en una o todas las pantallas. En las que no tienen notch, Isla dibuja uno encima de la barra de menús: oculto en reposo, aparece al pasar el cursor por arriba en el centro con lo más urgente (Codex trabajando, próximo evento o un límite casi agotado).
 
 ### Apple Music, Spotify y tocadiscos
 
@@ -149,7 +149,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.92**.
+**Isla 0.8.93**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

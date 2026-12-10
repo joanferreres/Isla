@@ -10,6 +10,8 @@ import IslandCore
  @Published var headerHeight: CGFloat = 32
  @Published var notchWidth: CGFloat = 196
  @Published var hasPhysicalNotch=false
+ /// Screens without a notch: the pointer is over the drawn one, so it shows in full.
+ @Published var peeking=false
  @Published var expandedSize=CGSize(width:640,height:205)
  @Published var sideWidth:CGFloat=0
  @Published var compactSize=CGSize(width:268,height:32)
@@ -19,6 +21,7 @@ import IslandCore
  private var pending: Task<Void, Never>?
  func updatePointerPresence(_ inside:Bool) {
  pointerInside=inside
+ if peeking != inside { peeking=inside }
  if inside { pending?.cancel() } else { leave() }
  }
  func enter() { pending?.cancel(); state.enter() }
@@ -94,6 +97,9 @@ final class IslandHostingView<Content:View>:NSHostingView<Content> {
 }
 @MainActor final class NotchWindowController: NSObject, NSWindowDelegate, NSDraggingDestination, IslandPanelDragHandler {
  private static let restingLevel=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue-1)
+ /// Without a notch there is no hole in the menu bar: the drawn notch sits on top of it.
+ private static let overMenuBarLevel=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue+1)
+ private var restLevel=restingLevel
  private static let fileDragLevel=NSWindow.Level(rawValue:NSWindow.Level.mainMenu.rawValue+1)
  let model=IslandModel()
  let panel:IslandPanel
@@ -206,10 +212,13 @@ final class IslandHostingView<Content:View>:NSHostingView<Content> {
  func stop() { pendingResize?.cancel();externalDragPoll?.invalidate();externalDragPoll=nil;model.finishFileDrop();panel.unregisterDraggedTypes();monitors.forEach { NSEvent.removeMonitor($0) }; monitors=[]; subscriptions=[]; panel.close() }
  func refreshGeometry() {
  guard let screen=NSScreen.screens.first(where:{ ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID }) else { return }
- let height=screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : max(24,min(38,screen.frame.maxY-screen.visibleFrame.maxY))
+ let notch=screen.safeAreaInsets.top > 0
+ let height=notch ? screen.safeAreaInsets.top : VirtualNotch.height(menuBar:screen.frame.maxY-screen.visibleFrame.maxY)
  let width:CGFloat
- if let left=screen.auxiliaryTopLeftArea,let right=screen.auxiliaryTopRightArea { width=max(0,right.minX-left.maxX) } else { width=156 }
- model.headerHeight=height; model.notchWidth=width; model.hasPhysicalNotch=screen.safeAreaInsets.top > 0
+ if let left=screen.auxiliaryTopLeftArea,let right=screen.auxiliaryTopRightArea { width=max(0,right.minX-left.maxX) } else { width=VirtualNotch.width }
+ model.headerHeight=height; model.notchWidth=width; model.hasPhysicalNotch=notch
+ restLevel=notch ? Self.restingLevel : Self.overMenuBarLevel
+ if panel.level != restLevel,externalDragPoll == nil { panel.level=restLevel }
  layout=IslandLayout(metrics:DisplayMetrics(id:displayID,frame:screen.frame,notchWidth:width,headerHeight:height,builtIn:CGDisplayIsBuiltin(displayID) != 0),expandedWidth:preferences.value.normalized().expandedWidth,expandedHeight:model.section == "Archivos" ? 190 : model.section == "IA" ? 300 : mediaPlaying ? 235 : 205)
  if let layout { model.apply(layout);let frame=layout.windowFrame(expanded:model.state.expanded,sideWidth:model.sideWidth);if panel.frame != frame { panel.setFrame(frame,display:true) } }
  updatePointer()
@@ -270,7 +279,7 @@ final class IslandHostingView<Content:View>:NSHostingView<Content> {
  externalDragPoll?.invalidate();externalDragPoll=nil
  dragMotionObserved=false
  idleDragChange=NSPasteboard(name:.drag).changeCount
- if panel.level != Self.restingLevel { panel.level=Self.restingLevel;panel.orderFrontRegardless() }
+ if panel.level != restLevel { panel.level=restLevel;panel.orderFrontRegardless() }
  if model.fileDropTarget == nil { updatePointer() }
  DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { [weak self] in
   guard let self,self.externalDragPoll == nil,

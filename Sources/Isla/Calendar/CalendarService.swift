@@ -48,7 +48,7 @@ actor CalendarReader {
  @Published var enabled=false
  @Published var reminder:CalendarEvent?
  @Published var reminderMinutes=0
- private var upcomingEvents:[CalendarEvent]=[]
+ @Published private(set) var upcomingEvents:[CalendarEvent]=[]
  private var reminderTask:Task<Void,Never>?
  let reader=CalendarReader()
  let preferences:PreferencesStore

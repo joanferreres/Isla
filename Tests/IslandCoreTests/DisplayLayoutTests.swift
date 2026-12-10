@@ -35,3 +35,31 @@ final class DisplayLayoutTests: XCTestCase {
  XCTAssertLessThanOrEqual(layout.openSize.width,400)
  }
 }
+final class VirtualNotchTests: XCTestCase {
+ func testDrawnNotchRestsAsATabOnlyWhenNothingIsShown() {
+ XCTAssertTrue(VirtualNotch.showsHandle(physicalNotch:false,expanded:false,sideWidth:0,peeking:false))
+ XCTAssertFalse(VirtualNotch.showsHandle(physicalNotch:true,expanded:false,sideWidth:0,peeking:false))
+ XCTAssertFalse(VirtualNotch.showsHandle(physicalNotch:false,expanded:false,sideWidth:0,peeking:true))
+ XCTAssertFalse(VirtualNotch.showsHandle(physicalNotch:false,expanded:false,sideWidth:36,peeking:false))
+ XCTAssertFalse(VirtualNotch.showsHandle(physicalNotch:false,expanded:true,sideWidth:0,peeking:false))
+ }
+ func testDrawnNotchMatchesTheMenuBar() {
+ XCTAssertEqual(VirtualNotch.height(menuBar:24),24)
+ XCTAssertEqual(VirtualNotch.height(menuBar:0),28)
+ XCTAssertEqual(VirtualNotch.height(menuBar:60),38)
+ }
+}
+final class NotchTabInfoTests: XCTestCase {
+ let now=Date(timeIntervalSince1970:1_800_000_000)
+ func event(_ minutes:Double,_ title:String,allDay:Bool=false) -> CalendarEvent {
+ CalendarEvent(id:title,title:title,start:now.addingTimeInterval(minutes*60),end:now.addingTimeInterval(minutes*60+1800),allDay:allDay,calendarID:"c")
+ }
+ func testMostUrgentFirst() {
+ let events=[event(90,"Dentista"),event(20,"Reunión"),event(-10,"Pasado largo",allDay:true)]
+ XCTAssertEqual(NotchTabInfo.pick(now:now,working:"Codex",events:events,usage:[("Claude",95)]),.working("Codex"))
+ XCTAssertEqual(NotchTabInfo.pick(now:now,working:nil,events:events,usage:[("Claude",95)]),.event(title:"Reunión",start:now.addingTimeInterval(1200),ongoing:false))
+ XCTAssertEqual(NotchTabInfo.pick(now:now,working:nil,events:[event(-10,"Clase")],usage:[]),.event(title:"Clase",start:now.addingTimeInterval(-600),ongoing:true))
+ XCTAssertEqual(NotchTabInfo.pick(now:now,working:nil,events:[event(200,"Mañana")],usage:[("Claude",79),("Codex",86.4)]),.limit(name:"Codex",percent:86))
+ XCTAssertNil(NotchTabInfo.pick(now:now,working:nil,events:[event(-45,"Acabado"),event(5,"Todo el día",allDay:true)],usage:[("Claude",.nan)]))
+ }
+}
