@@ -38,6 +38,7 @@ struct SpotifyReply:Codable,Sendable {
   case "previous": source="tell application \"Spotify\" to previous track"
   case "next": source="tell application \"Spotify\" to next track"
   case "playPause": source="tell application \"Spotify\" to playpause"
+  case "play": source="tell application \"Spotify\" to play"
   case "pause": source="tell application \"Spotify\" to pause"
   case "cue":
    if let argument,let seconds=Double(argument),seconds.isFinite,seconds>=0 {
@@ -126,6 +127,7 @@ actor SpotifyBridge:AppleMusicReading {
   switch command {
   case .previous:_=try await query("previous")
   case .playPause:_=try await query("playPause")
+  case .play:_=try await query("play")
   case .pause:_=try await query("pause")
   case .next:_=try await query("next")
   case .cue(let seconds):_=try await query("cue",argument:String(seconds))
@@ -227,6 +229,10 @@ actor MusicSourceBridge:AppleMusicReading {
  }
  func neighbors() async throws -> MusicNeighbors? {
   source() == .appleMusic ? try await apple.neighbors() : nil
+ }
+ func play(on source:MediaSource) async throws {
+  selected=source
+  if source == .spotify { try await spotify.send(.play) } else { try await apple.send(.play) }
  }
  func send(_ command:MediaCommand) async throws {
   if source() == .spotify { try await spotify.send(command) } else { try await apple.send(command) }

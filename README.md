@@ -27,7 +27,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 ### Isla dinámica
 
 - Se abre al hacer clic dentro del notch (no al pasar el puntero).
-- Carátula y controles cuando Apple Music o Spotify están sonando.
+- Carátula y controles cuando Apple Music o Spotify están sonando. Si no suena nada, el botón **▶** de la cabecera del notch reanuda la música o abre en segundo plano el último reproductor usado y empieza a sonar.
 - Reparte el espacio entre música, calendario y actividad de IA.
 - Se puede fijar abierta y mostrar en una o todas las pantallas. En las que no tienen notch, Isla dibuja uno encima de la barra de menús: oculto en reposo, aparece al pasar el cursor por arriba en el centro con lo más urgente (Codex trabajando, próximo evento o un límite casi agotado).
 
@@ -42,7 +42,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Mesa DJ: volumen, Graves / Medios / Agudos y presets (los de Música, aplicados por Isla; también en Spotify).
 - Estilo **Adaptative**: EQ automático que analiza el audio en tu Mac (sin IA ni API) y ajusta graves, medios y agudos en cada canción.
 - Widget nativo y tocadiscos compacto en el escritorio para ambas fuentes.
-- Spotify tiene los mandos Graves/Medios/Agudos y el mismo EQ Adaptative. Sus playlists, la cola, «añadir a playlist» y el selector de discos usan la API web de Spotify: ver [Conectar Spotify](#conectar-spotify-playlists-y-selector-de-discos).
+- Spotify tiene los mandos, el aleatorio, Graves/Medios/Agudos y el mismo EQ Adaptative. El selector de discos, la cola y las playlists son solo de Apple Music: con Spotify no aparecen.
 
 ### EQ Adaptative y toggles de funciones
 
@@ -119,17 +119,6 @@ Más detalle en [docs/INSTALACION.md](docs/INSTALACION.md#primer-aviso-de-macos)
 | **Archivos / AirDrop** | Arrastra archivos desde Finder al notch. No requiere permisos. |
 | **Efecto de tapa** | Actívalo y concede **Grabación de pantalla** (solo para el efecto; no guarda vídeo). |
 
-### Conectar Spotify (playlists y selector de discos)
-
-Los mandos, y el EQ Adaptative de Spotify funcionan sin más. Para **playlists, añadir a playlist, cola y selector de discos** Spotify exige una app propia (gratis, 2 minutos, requiere **Spotify Premium**). No es un fallo de Isla: en modo desarrollo Spotify solo admite unos pocos usuarios por app, así que cada persona crea la suya.
-
-1. Abre [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), inicia sesión y pulsa **Create app**.
-2. En **Redirect URI** pega `http://127.0.0.1:43821/callback`, marca **Web API** y guarda.
-3. Copia el **Client ID** de tu app.
-4. En Isla: **Ajustes → Módulos → Música**, bloque *Spotify*: pega el Client ID y pulsa **Conectar**. Se abre el navegador; acepta el acceso.
-
-Solo se pueden usar playlists tuyas o colaborativas (límite de Spotify). Isla guarda el acceso en el llavero y lo renueva sola; **Desconectar Spotify** lo borra.
-
 ### 5. Conectar el consumo de IA (Codex, Cursor, Claude)
 
 Isla muestra el uso de tus límites y avisa cuando una tarea de IA termina. **No pide contraseñas ni API keys**: reutiliza la sesión de las apps que ya tienes abiertas con tu cuenta.
@@ -149,7 +138,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.93**.
+**Isla 0.8.94**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

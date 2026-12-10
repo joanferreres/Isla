@@ -3,6 +3,16 @@ public enum MediaSource:String,Codable,CaseIterable,Sendable {
  case appleMusic,spotify
  public var title:String { switch self { case .appleMusic:"Apple Music";case .spotify:"Spotify" } }
  public var symbol:String { switch self { case .appleMusic:"music.note";case .spotify:"waveform.circle.fill" } }
+ public var bundleID:String { switch self { case .appleMusic:"com.apple.Music";case .spotify:"com.spotify.client" } }
+ /// Which app the notch's play button wakes when nothing is playing: the one chosen in
+ /// Ajustes, or on "Automática" the last one that actually played (Apple Music if none yet).
+ public static func resumeTarget(preference:MusicSourcePreference,lastPlayed:MediaSource?) -> MediaSource {
+  switch preference {
+  case .appleMusic:.appleMusic
+  case .spotify:.spotify
+  case .automatic:lastPlayed ?? .appleMusic
+  }
+ }
 }
 public struct MediaSnapshot:Codable,Equatable,Sendable {
  public var trackID:String
@@ -30,7 +40,7 @@ public struct MediaSnapshot:Codable,Equatable,Sendable {
  source=try c.decodeIfPresent(MediaSource.self,forKey:.source) ?? .appleMusic
  }
 }
-public enum MediaCommand:Sendable { case previous,playPause,pause,next,cue(seconds:Double) }
+public enum MediaCommand:Sendable { case previous,playPause,play,pause,next,cue(seconds:Double) }
 public struct MediaState {
  public private(set) var snapshot:MediaSnapshot?
  public private(set) var artworkData:Data?

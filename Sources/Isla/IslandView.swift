@@ -38,6 +38,7 @@ import IslandCore
  HStack(spacing:width>=600 ? 10 : 5) {
  ForEach(islandTabs,id:\.self) { tab in Button { model.section=tab } label: { HStack(spacing:4) { Image(systemName:tab == "Inicio" ? "square.grid.2x2.fill" : tab == "Archivos" ? "tray.fill" : "sparkles");if width>=600 { Text(tab) } }.padding(.horizontal,7).padding(.vertical,5).background(section == tab ? Color.white.opacity(0.12) : .clear,in:Capsule()) }.accessibilityLabel(tab).foregroundStyle(section == tab ? .white : .gray) }
  Spacer(minLength:0)
+ if music.enabled && !playing { MusicResumePill(music:music) }
  Button { preferences.value.aiNotificationMode=preferences.value.aiNotificationMode.next } label: {
  Image(systemName:preferences.value.aiNotificationMode == .none ? "moon.fill" : preferences.value.aiNotificationMode == .visual ? "moon.stars.fill" : "moon")
  .frame(width:24,height:28)

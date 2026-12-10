@@ -124,6 +124,7 @@ struct MusicReply:Codable,Sendable { var snapshot:MediaSnapshot?;var artwork:Dat
  case "previous": source="tell application \"Music\" to previous track"
  case "next": source="tell application \"Music\" to next track"
  case "playPause": source="tell application \"Music\" to playpause"
+ case "play": source="tell application \"Music\" to play"
  case "pause": source="tell application \"Music\" to pause"
  case "playlistTracks": source="""
  tell application "Music"
@@ -428,8 +429,11 @@ protocol AppleMusicReading:Sendable {
  func setSourcePreference(_ preference:MusicSourcePreference) async
  func activeSource() async -> MediaSource?
  func cacheSystemArtwork(_ reply:MusicReply) async
+ /// Start playback in one specific app (used by the notch play button when nothing is playing).
+ func play(on source:MediaSource) async throws
 }
 extension AppleMusicReading {
+ func play(on source:MediaSource) async throws { try await send(.play) }
  func shuffle(_ value:Bool?) async throws -> Bool { throw MusicFailure(message:"El modo aleatorio no está disponible.") }
  func setSourcePreference(_ preference:MusicSourcePreference) async {}
  func activeSource() async -> MediaSource? { .appleMusic }
@@ -543,6 +547,7 @@ actor AppleMusicBridge:AppleMusicReading {
  switch command {
  case .previous: _=try query("previous")
  case .playPause: _=try query("playPause")
+ case .play: _=try query("play")
  case .pause: _=try query("pause")
  case .next: _=try query("next")
  case .cue(let seconds): _=try query("cue",argument:String(seconds))

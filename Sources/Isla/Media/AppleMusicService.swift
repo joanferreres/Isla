@@ -28,6 +28,10 @@ import IslandCore
     private var lastCoverTrackID: String?
     private var pendingNavigation: RecordSwipe?
     private var sourcePreference:MusicSourcePreference = .automatic
+    /// Last app that actually played, so the idle play button wakes the right one.
+    @Published private(set) var lastPlayedSource: MediaSource? =
+        UserDefaults.standard.string(forKey: "lastMusicSource").flatMap(MediaSource.init(rawValue:))
+    @Published private(set) var starting = false
     /// Cover known before Music confirms the new track (changer click / swipe).
     private var primedArtwork: (trackID: String, data: Data)?
 
@@ -168,6 +172,10 @@ import IslandCore
             let snapshot = try await reader.read()
             guard enabled, current == generation else { return }
             PlaylistRoute.isSpotify = snapshot?.source == .spotify
+            if let snapshot, snapshot.playing, lastPlayedSource != snapshot.source {
+                lastPlayedSource = snapshot.source
+                UserDefaults.standard.set(snapshot.source.rawValue, forKey: "lastMusicSource")
+            }
             permissionDenied = false
             let changed = state.snapshot?.trackID != snapshot?.trackID
             let primed: Data? = {
@@ -298,6 +306,46 @@ import IslandCore
     func shuffle(_ value:Bool?=nil) async throws -> Bool {
         guard enabled,!permissionDenied else { throw MusicFailure(message:"Conecta una app de música para usar el modo aleatorio.") }
         return try await reader.shuffle(value)
+    }
+
+    var resumeTarget: MediaSource {
+        state.snapshot?.source ?? MediaSource.resumeTarget(preference: sourcePreference, lastPlayed: lastPlayedSource)
+    }
+
+    /// Notch play button while nothing plays: resume the paused track, or open the last-used
+    /// player in the background and start it.
+    func startPlayback() {
+        guard enabled, !starting else { return }
+        if state.snapshot != nil { send(.play); return }
+        let target = resumeTarget
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.bundleID) else {
+            error = target == .spotify ? "Spotify no está instalado en este Mac." : "Apple Music no está disponible."
+            return
+        }
+        starting = true
+        error = nil
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        Task {
+            defer { starting = false }
+            let alreadyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID).isEmpty
+            if !alreadyRunning {
+                do { _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration) }
+                catch { self.error = error.localizedDescription; return }
+            }
+            // A freshly launched player ignores AppleScript for a moment; `play` is idempotent, so retry briefly.
+            var lastError: Error?
+            for attempt in 0..<8 {
+                if attempt > 0 || !alreadyRunning { try? await Task.sleep(for: .milliseconds(attempt == 0 ? 1200 : 700)) }
+                do {
+                    try await reader.play(on: target)
+                    await refresh()
+                    if state.snapshot?.playing == true { return }
+                } catch { lastError = error }
+            }
+            await refresh()
+            if state.snapshot?.playing != true, let lastError { self.error = lastError.localizedDescription }
+        }
     }
 
     func openPreferredPlayer(_ preference:MusicSourcePreference) {

@@ -32,7 +32,7 @@ import IslandCore
  .frame(maxWidth:.infinity)
  Button { music.send(.next) } label: { Image(systemName:"forward.fill") }.accessibilityLabel("Siguiente")
  .frame(maxWidth:.infinity)
- if music.enabled {
+ if music.enabled,snapshot.source == .appleMusic {
  RecordPlaylistPicker(track:snapshot,island:island).id(snapshot.trackID)
  .frame(maxWidth:.infinity)
  }
@@ -70,5 +70,57 @@ import IslandCore
  .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
  .accessibilityLabel("Tipo de audio")
  .help(eq.adaptive ? "Adaptativo: ajusta graves, medios y agudos a cada canción y a tu salida (altavoces, auriculares, AirPods)" : "Original: sin ecualizar")
+ }
+}
+
+/// Play button for the notch while nothing is playing: resumes the paused track or wakes the
+/// last-used player (Apple Music or Spotify) in the background.
+@MainActor struct MusicResumeButton:View {
+ @ObservedObject var music:AppleMusicService
+ var compact=false
+ var body:some View {
+ let paused=music.state.snapshot
+ let target=music.resumeTarget
+ Button { music.startPlayback() } label: {
+ HStack(spacing:compact ? 8 : 10) {
+ ZStack {
+ Circle().fill(.white.opacity(0.14))
+ if music.starting { ProgressView().controlSize(.small) }
+ else { Image(systemName:"play.fill").font(.system(size:compact ? 11 : 15,weight:.bold)).offset(x:1) }
+ }.frame(width:compact ? 26 : 38,height:compact ? 26 : 38)
+ VStack(alignment:.leading,spacing:2) {
+ Text(paused?.title ?? "Reproducir música").font(.system(size:compact ? 11 : 12,weight:.semibold)).lineLimit(1)
+ Text(paused.map { "En pausa · \($0.source.title)" } ?? target.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+ }
+ Spacer(minLength:0)
+ }
+ .padding(compact ? 6 : 10)
+ .background(RoundedRectangle(cornerRadius:compact ? 12 : 16).fill(.white.opacity(0.06)))
+ .contentShape(Rectangle())
+ }
+ .buttonStyle(.plain).disabled(music.starting)
+ .accessibilityLabel(paused == nil ? "Reproducir en \(target.title)" : "Reanudar \(paused?.title ?? "")")
+ }
+}
+
+/// Always-visible header pill (the home columns can be full of AI usage rows).
+@MainActor struct MusicResumePill:View {
+ @ObservedObject var music:AppleMusicService
+ var body:some View {
+ let paused=music.state.snapshot
+ let target=music.resumeTarget
+ Button { music.startPlayback() } label: {
+ HStack(spacing:5) {
+ if music.starting { ProgressView().controlSize(.mini) }
+ else { Image(systemName:"play.fill").font(.system(size:10,weight:.bold)) }
+ Text(paused?.title ?? target.title).lineLimit(1).frame(maxWidth:120)
+ }
+ .padding(.horizontal,9).frame(height:22)
+ .background(Capsule().fill(.white.opacity(0.12)))
+ .contentShape(Capsule())
+ }
+ .buttonStyle(.plain).disabled(music.starting).fixedSize()
+ .accessibilityLabel(paused == nil ? "Reproducir en \(target.title)" : "Reanudar \(paused?.title ?? "")")
+ .help(paused == nil ? "Reproducir en \(target.title)" : "Reanudar en \(paused!.source.title)")
  }
 }

@@ -68,6 +68,7 @@ import IslandCore
  var body:some View {
  let playing=music.state.snapshot?.playing == true
  let showAI=AIHomeRow.showsAny(preferences:preferences.value,usage:usage,cursor:cursor,claude:claude,antigravity:antigravity)
+ let idleMusic=music.enabled && !playing
  VStack(spacing:8) {
  GeometryReader { space in
  HStack(alignment:.top,spacing:16) {
@@ -78,6 +79,9 @@ import IslandCore
  } else if showAI {
  Divider().overlay(.white.opacity(0.10))
  AIHomeRow(usage:usage,activity:activity,preferences:preferences,open:openCodex,vertical:true).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+ } else if idleMusic {
+ Divider().overlay(.white.opacity(0.10))
+ MusicResumeButton(music:music).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
  } else { Spacer(minLength:0) }
  }.frame(width:space.size.width,height:space.size.height,alignment:.top).clipped()
  }

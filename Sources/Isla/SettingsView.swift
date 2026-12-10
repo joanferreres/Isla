@@ -108,8 +108,7 @@ enum SettingsPage:String,CaseIterable,Identifiable {
  Section {
  Text("Apple Music y Spotify comparten carátula, canción actual, progreso, volumen, controles, tocadiscos y widget. En Automática se usa la app que esté reproduciendo.").font(.caption).foregroundStyle(.secondary)
  if let error=music.error { Text(error).font(.caption).foregroundStyle(.orange) }
- Text("El EQ Adaptative analiza el audio de la app en tu Mac (sin API ni coste) y ajusta graves, medios y agudos según la salida: auriculares, AirPods o altavoces. Isla procesa el sonido ella misma, así que funciona igual con Spotify y Apple Music sin tocar sus ajustes. Pide permiso de captura de audio la primera vez. Las playlists y el cambiador de discos de Spotify necesitan conectar tu cuenta (más abajo).").font(.caption).foregroundStyle(.secondary)
- SpotifySetupView()
+ Text("El EQ Adaptative analiza el audio de la app en tu Mac (sin API ni coste) y ajusta graves, medios y agudos según la salida: auriculares, AirPods o altavoces. Isla procesa el sonido ella misma, así que funciona igual con Spotify y Apple Music sin tocar sus ajustes. Pide permiso de captura de audio la primera vez. El selector de discos y las playlists son solo de Apple Music.").font(.caption).foregroundStyle(.secondary)
  } header: { Label("Música y EQ",systemImage:"music.note") }
  SoundProfilesSettings()
  Section {

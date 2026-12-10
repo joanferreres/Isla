@@ -116,13 +116,14 @@ struct RecordPlayerLayout: Equatable {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if music.enabled,snapshot != nil,changerHandOff == nil {
+                // Spotify has no local queue to browse: the changer only works for Apple Music.
+                if music.enabled,let snapshot,snapshot.source == .appleMusic,changerHandOff == nil {
                     RecordDiscChanger(
                         palette: palette,
                         reduceMotion: reduceMotion,
                         diameter: selectorDiameter,
-                        currentTitle: snapshot?.title,
-                        currentArtist: snapshot?.artist,
+                        currentTitle: snapshot.title,
+                        currentArtist: snapshot.artist,
                         currentArtwork: artwork,
                         labelLimit: proxy.size.width / 2 + layout.discOffset - diameter * 0.61 - 12,
                         onPlay: { track, incoming, data in
@@ -483,11 +484,13 @@ struct RecordPlayerLayout: Equatable {
                                 .font(.caption.monospacedDigit()).foregroundStyle(ink.opacity(0.65)).fixedSize()
                                 .help(battery.name)
                         }
-                        RecordQueuePlaylistButton(palette: palette) {
-                            shuffleOn = false
-                            changerEpoch += 1
+                        if snapshot.source == .appleMusic {
+                            RecordQueuePlaylistButton(palette: palette) {
+                                shuffleOn = false
+                                changerEpoch += 1
+                            }
+                            RecordPlaylistPicker(track: snapshot, studio: palette).id(snapshot.trackID)
                         }
-                        RecordPlaylistPicker(track: snapshot, studio: palette).id(snapshot.trackID)
                         paletteSelector
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
