@@ -33,6 +33,7 @@ struct RecordPlayerLayout: Equatable {
     @StateObject private var speakerBattery = BluetoothSpeakerBattery()
     @State private var artwork: NSImage?
     @State private var showsAmbiences = false
+    @AppStorage("turntableShowsLyrics") private var showsLyrics = false
     @State private var changerEpoch = 0
     @State private var shuffleOn = false
     @State private var shuffleBusy = false
@@ -97,15 +98,24 @@ struct RecordPlayerLayout: Equatable {
                             changerHandOffOverlay(diameter: diameter)
                         }
                         .offset(x: layout.discOffset)
-                    RecordPlayerMixer(
-                        music: music,
-                        preferences: preferences,
-                        palette: palette,
-                        active: presentation.isVisible && music.enabled,
-                        volumeNudge: presentation.volumeNudge
-                    )
+                    Group {
+                        if showsLyrics {
+                            RecordLyricsPanel(music: music, palette: palette, snapshot: snapshot, ticking: ticking)
+                                .frame(height: min(proxy.size.height - 240, diameter * 1.05))
+                        } else {
+                            RecordPlayerMixer(
+                                music: music,
+                                preferences: preferences,
+                                palette: palette,
+                                active: presentation.isVisible && music.enabled,
+                                volumeNudge: presentation.volumeNudge
+                            )
+                        }
+                    }
                         .frame(width: RecordPlayerLayout.mixerWidth)
                         .offset(x: layout.mixerOffset)
+                    KaraokeOverlay(music: music, palette: palette, snapshot: snapshot, ticking: ticking)
+                        .padding(.top, 78).padding(.bottom, 128).padding(.horizontal, 28)
                     VStack {
                         trackHeading(snapshot)
                         Spacer(minLength: 0)
@@ -467,6 +477,7 @@ struct RecordPlayerLayout: Equatable {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         shuffleButton
+                        lyricsButton
                         if snapshot.source == .appleMusic, !snapshot.trackID.hasPrefix("mediaremote:") {
                             StudioFavoriteButton(palette: palette, trackID: snapshot.trackID)
                         }
@@ -520,6 +531,26 @@ struct RecordPlayerLayout: Equatable {
             .buttonStyle(StudioButtonStyle(palette: palette, active: active, size: size))
             .accessibilityLabel(label)
             .help(label)
+    }
+
+    private var lyricsButton: some View {
+        Button {
+            showsLyrics.toggle()
+            if !showsLyrics { eq.setKaraoke(false) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: showsLyrics ? "quote.bubble.fill" : "quote.bubble")
+                Text("Letra").font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 4)
+            .frame(minWidth: 24, minHeight: 32)
+        }
+        .buttonStyle(StudioButtonStyle(palette: palette, active: showsLyrics))
+        .accessibilityLabel(showsLyrics ? "Ocultar letra" : "Mostrar letra")
+        .help(showsLyrics ? "Ocultar la letra y volver a la mesa de mezclas" : "Mostrar la letra de la canción (y el karaoke)")
+        .onChange(of: presentation.isVisible) { _, visible in
+            if !visible { eq.setKaraoke(false) }
+        }
     }
 
     private var shuffleButton: some View {

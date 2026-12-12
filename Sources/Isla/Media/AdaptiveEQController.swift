@@ -12,6 +12,31 @@ import IslandCore
     @Published private(set) var running = false
     /// Mirrors the "EQ Adaptative" preference so views outside the mixer can show it.
     @Published private(set) var adaptive = false
+    /// Karaoke: Isla lowers the lead vocal (needs the engine, so it keeps it running).
+    @Published private(set) var karaoke = false
+
+    /// Seconds the sound you hear lags the music app while Isla processes it.
+    var playbackDelay: Double { running ? engine.playbackDelay : 0 }
+    /// Karaoke voice level: 0 = no lead vocal, 1 = original, up to 1.5 = louder.
+    @Published private(set) var karaokeVoice: Double = {
+        let saved = UserDefaults.standard.object(forKey: "karaokeVoice") as? Double
+        return min(1.5, max(0, saved ?? 0.15))
+    }()
+
+    func setKaraokeVoice(_ value: Double) {
+        let clamped = min(1.5, max(0, value))
+        karaokeVoice = clamped
+        UserDefaults.standard.set(clamped, forKey: "karaokeVoice")
+        engine.setKaraokeVoice(Float(clamped))
+    }
+
+    func setKaraoke(_ on: Bool) {
+        guard karaoke != on else { return }
+        karaoke = on
+        engine.setKaraokeVoice(Float(karaokeVoice))
+        engine.setKaraoke(on)
+        reconcile()
+    }
 
     private let engine = AdaptiveEQEngine()
     private let outputMonitor = MusicAudioOutputMonitor()
@@ -188,7 +213,7 @@ import IslandCore
         let adaptive = value.musicClaudeEQEnabled
         if self.adaptive != adaptive { self.adaptive = adaptive }
         let manualActive = manual.values.contains { $0 != 0 }
-        guard value.musicEnabled, let snapshot = music.state.snapshot, adaptive || manualActive || preset != nil else {
+        guard value.musicEnabled, let snapshot = music.state.snapshot, adaptive || manualActive || preset != nil || karaoke else {
             stopEngine()
             if !adaptive { status = nil }
             return

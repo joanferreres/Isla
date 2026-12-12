@@ -169,7 +169,10 @@ import IslandCore
             return
         }
         do {
+            let asked = Date()
             let snapshot = try await reader.read()
+            // The player sampled its position while the helper ran (~0.3 s): date it mid-way, not on arrival.
+            let sampledAt = asked.addingTimeInterval(Date().timeIntervalSince(asked) / 2)
             guard enabled, current == generation else { return }
             PlaylistRoute.isSpotify = snapshot?.source == .spotify
             if let snapshot, snapshot.playing, lastPlayedSource != snapshot.source {
@@ -186,7 +189,7 @@ import IslandCore
             if let snapshot, let primedArtwork, primedArtwork.trackID == snapshot.trackID {
                 self.primedArtwork = nil
             }
-            receivedAt = Date()
+            receivedAt = sampledAt
             error = nil
             // Warm the persistent-ID cache from MediaRemote / changer, then paint without waiting on a helper.
             if let snapshot, state.artworkData == nil || changed {

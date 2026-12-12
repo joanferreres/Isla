@@ -42,6 +42,7 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Mesa DJ: volumen, Graves / Medios / Agudos y presets (los de Música, aplicados por Isla; también en Spotify).
 - Estilo **Adaptative**: EQ automático que analiza el audio en tu Mac (sin IA ni API) y ajusta graves, medios y agudos en cada canción.
 - Widget nativo y tocadiscos compacto en el escritorio para ambas fuentes.
+- **Letra y karaoke**: el botón **Letra** del tocadiscos muestra la letra sincronizada (de [LRCLIB](https://lrclib.net), solo mientras está abierta; se envían título, artista y duración). Tocar una línea salta a ese punto, y **Sincronía − / +** la corrige por canción. **Karaoke** la pone en grande y baja la voz del cantante con el deslizador **Voz** (de sin voz a 150 %); usa el mismo permiso de captura de audio que el EQ.
 - Spotify tiene los mandos, el aleatorio, Graves/Medios/Agudos y el mismo EQ Adaptative. El selector de discos, la cola y las playlists son solo de Apple Music: con Spotify no aparecen.
 
 ### EQ Adaptative y toggles de funciones
@@ -138,7 +139,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.94**.
+**Isla 0.8.95**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

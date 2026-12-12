@@ -9,20 +9,30 @@ import os
 final class StereoRing: @unchecked Sendable {
     private let lock = NSLock()
     private let capacity: Int
-    private var storage: [Float]
+    /// Raw memory: a Swift array checks uniqueness on every write, too slow for the audio thread.
+    private let storage: UnsafeMutablePointer<Float>
     private var readPos = 0
     private var writePos = 0
     private var primed = false
+    /// Cushion before playing (seconds). Grows after each underrun, so a Bluetooth output that
+    /// pulls in big uneven chunks stops stuttering after the first hiccup instead of every few seconds.
+    private var cushion = 0.12
+    static let minCushion = 0.12, maxCushion = 0.4
 
     init(frames: Int) {
         capacity = frames
-        storage = [Float](repeating: 0, count: frames * 2)
+        storage = .allocate(capacity: frames * 2)
+        storage.initialize(repeating: 0, count: frames * 2)
     }
+
+    deinit { storage.deallocate() }
 
     func reset() {
         lock.lock(); defer { lock.unlock() }
-        readPos = 0; writePos = 0; primed = false
+        readPos = 0; writePos = 0; primed = false; cushion = Self.minCushion
     }
+
+    var currentCushion: Double { lock.lock(); defer { lock.unlock() }; return cushion }
 
     /// `samples` is interleaved L,R.
     func write(_ samples: UnsafePointer<Float>, frames: Int) {
@@ -40,8 +50,8 @@ final class StereoRing: @unchecked Sendable {
     func pull(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, sampleRate: Double) {
         lock.lock(); defer { lock.unlock() }
         // Bluetooth outputs pull audio in big, irregular chunks; a small cushion underruns and crackles.
-        let prime = Int(sampleRate * 0.12)
-        let latencyCap = Int(sampleRate * 0.6)
+        let prime = Int(sampleRate * cushion)
+        let latencyCap = Int(sampleRate * max(0.6, cushion * 3))
         var available = writePos - readPos
         if available > latencyCap { readPos = writePos - prime; available = prime }
         if !primed {
@@ -58,7 +68,10 @@ final class StereoRing: @unchecked Sendable {
         }
         for index in count..<frames { left[index] = 0; right[index] = 0 }
         readPos += count
-        if count < frames { primed = false }
+        if count < frames {
+            primed = false
+            cushion = min(Self.maxCushion, cushion + 0.07)
+        }
     }
 
     /// The last `frames` handed to the speakers, without consuming anything.
@@ -89,6 +102,29 @@ final class StereoRing: @unchecked Sendable {
 /// Isla's own equalizer. It taps one app's audio (the original output is muted while the tap
 /// is read), measures its tonal balance, and plays it back through a 3-band EQ. Works the same
 /// for Spotify and Apple Music and needs no access to their settings.
+/// Karaoke switch shared with the render thread.
+final class KaraokeFilter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var enabled = false
+    private var reducer = VocalReducer()
+    private var voice: Float = 0.15
+    func set(_ on: Bool, sampleRate: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if on && !enabled { reducer = VocalReducer(voice: voice, sampleRate: sampleRate) }
+        enabled = on
+    }
+    func setVoice(_ value: Float) {
+        lock.lock(); defer { lock.unlock() }
+        voice = value
+        reducer.voice = value
+    }
+    func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard enabled else { return }
+        reducer.process(left: left, right: right, frames: frames)
+    }
+}
+
 final class AdaptiveEQEngine: @unchecked Sendable {
     enum Failure: LocalizedError {
         case notRunning, unsupported(String)
@@ -115,7 +151,16 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     private var analyzer: SpectrumBalance?
     private var firstWindow = true
     private var rate = 48_000.0
+    private var karaokeOn = false
+    /// How far Isla's own playback runs behind the music app (seconds), 0 when not running.
+    var playbackDelay: Double { isRunning ? playRing.currentCushion : 0 }
+    func setKaraokeVoice(_ value: Float) { karaoke.setVoice(value) }
+    func setKaraoke(_ on: Bool) {
+        stateLock.lock(); karaokeOn = on; let sampleRate = rate; stateLock.unlock()
+        karaoke.set(on, sampleRate: sampleRate)
+    }
 
+    let karaoke = KaraokeFilter()
     private let engine = AVAudioEngine()
     private let eq = AVAudioUnitEQ(numberOfBands: 3 + EqualizerPresets.frequencies.count)
     private var sourceNode: AVAudioSourceNode?
@@ -128,6 +173,7 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
+    private var scratchBuffer: UnsafeMutablePointer<Float>?
     private(set) var isRunning = false
     private var formatListener: AudioObjectPropertyListenerBlock?
     /// Called on the main queue when the captured audio changes sample rate.
@@ -242,7 +288,10 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         // Only now: joining the output device can change the tap's rate (48 kHz → 44.1 kHz on Bluetooth).
         // Reading it earlier played everything at the wrong speed, with dropouts.
         guard let format = Self.tapFormat(tapID) else { throw Failure.unsupported("formato") }
-        let sampleRate = format.mSampleRate
+        // The tap can keep reporting its own rate (48 kHz) while the aggregate actually clocks it at
+        // the output's rate (44.1 kHz on Bluetooth). Labelling 44.1 kHz audio as 48 kHz played it ~9 %
+        // fast and drained the buffer: a dropout every few seconds. Trust the device clock.
+        let sampleRate = Self.effectiveRate(device: Self.nominalRate(deviceID), tap: format.mSampleRate)
         let channels = max(1, Int(format.mChannelsPerFrame))
         let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
 
@@ -261,12 +310,15 @@ final class AdaptiveEQEngine: @unchecked Sendable {
             throw Failure.unsupported("formato de salida")
         }
         let ring = playRing
+        let karaoke = karaoke
+        karaoke.set(karaokeOn, sampleRate: sampleRate)
         let node = AVAudioSourceNode(format: playFormat) { _, _, frameCount, audioBufferList -> OSStatus in
             let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
             guard buffers.count >= 2,
                   let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             ring.pull(frames: Int(frameCount), left: left, right: right, sampleRate: sampleRate)
+            karaoke.process(left: left, right: right, frames: Int(frameCount))
             return noErr
         }
         sourceNode = node
@@ -284,7 +336,7 @@ final class AdaptiveEQEngine: @unchecked Sendable {
 
         // Wrong again if the device switches rate later (Bluetooth profile change): ask to be restarted.
         let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            guard let self, self.isRunning, Self.tapFormat(self.tapID)?.mSampleRate != sampleRate else { return }
+            guard let self, self.isRunning, Self.nominalRate(self.deviceID) ?? sampleRate != sampleRate else { return }
             self.onFormatChange?()
         }
         // The tap does not announce its own change; the aggregate device does.
@@ -293,9 +345,13 @@ final class AdaptiveEQEngine: @unchecked Sendable {
         Self.log.info("EQ format: \(sampleRate, privacy: .public) Hz, \(channels, privacy: .public) channels")
 
         let analysis = analysisRing
-        let queue = DispatchQueue(label: "isla.eq.io", qos: .userInteractive)
+        // Scratch for mono/surround/planar input, allocated once: the IO block runs on the
+        // real-time audio thread (no queue), where allocating can cause dropouts.
+        let scratchFrames = 16_384
+        let scratch = UnsafeMutablePointer<Float>.allocate(capacity: scratchFrames * 2)
+        scratchBuffer = scratch
         var newProc: AudioDeviceIOProcID?
-        let status = AudioDeviceCreateIOProcIDWithBlock(&newProc, deviceID, queue) { _, input, _, _, _ in
+        let status = AudioDeviceCreateIOProcIDWithBlock(&newProc, deviceID, nil) { _, input, _, _, _ in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             // The tap's streams come after the device's own inputs (a headset microphone, for example).
             let tapStart = buffers.count - (interleaved ? 1 : channels)
@@ -311,21 +367,20 @@ final class AdaptiveEQEngine: @unchecked Sendable {
                     analysis.write(floats, frames: frames)
                 } else {
                     // Mono or surround: use the first two channels (duplicate for mono).
-                    var stereo = [Float](repeating: 0, count: frames * 2)
-                    for frame in 0..<frames {
-                        stereo[frame * 2] = floats[frame * channels]
-                        stereo[frame * 2 + 1] = floats[frame * channels + (channels > 1 ? 1 : 0)]
+                    let count = min(frames, scratchFrames)
+                    for frame in 0..<count {
+                        scratch[frame * 2] = floats[frame * channels]
+                        scratch[frame * 2 + 1] = floats[frame * channels + (channels > 1 ? 1 : 0)]
                     }
-                    ring.write(stereo, frames: frames)
-                    analysis.write(stereo, frames: frames)
+                    ring.write(scratch, frames: count)
+                    analysis.write(scratch, frames: count)
                 }
             } else if let rightData = buffers[channels > 1 ? tapStart + 1 : tapStart].mData {
-                let frames = Int(first.mDataByteSize) / MemoryLayout<Float>.size
+                let frames = min(scratchFrames, Int(first.mDataByteSize) / MemoryLayout<Float>.size)
                 let right = rightData.assumingMemoryBound(to: Float.self)
-                var stereo = [Float](repeating: 0, count: frames * 2)
-                for frame in 0..<frames { stereo[frame * 2] = floats[frame]; stereo[frame * 2 + 1] = right[frame] }
-                ring.write(stereo, frames: frames)
-                analysis.write(stereo, frames: frames)
+                for frame in 0..<frames { scratch[frame * 2] = floats[frame]; scratch[frame * 2 + 1] = right[frame] }
+                ring.write(scratch, frames: frames)
+                analysis.write(scratch, frames: frames)
             }
         }
         guard status == noErr, let newProc else { throw Failure.unsupported("lectura") }
@@ -348,6 +403,8 @@ final class AdaptiveEQEngine: @unchecked Sendable {
             AudioDeviceDestroyIOProcID(deviceID, procID)
         }
         procID = nil
+        scratchBuffer?.deallocate()
+        scratchBuffer = nil
         if let formatListener, deviceID != kAudioObjectUnknown {
             var address = Self.sampleRateAddress
             AudioObjectRemovePropertyListenerBlock(deviceID, &address, .main, formatListener)
@@ -398,6 +455,20 @@ final class AdaptiveEQEngine: @unchecked Sendable {
     }
 
     // MARK: Core Audio helpers
+
+    static func effectiveRate(device: Double?, tap: Double) -> Double {
+        if let device, device.isFinite, device >= 8_000 { return device }
+        return tap
+    }
+
+    private static func nominalRate(_ device: AudioObjectID) -> Double? {
+        guard device != kAudioObjectUnknown else { return nil }
+        var address = sampleRateAddress
+        var value = Float64(0)
+        var size = UInt32(MemoryLayout<Float64>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr, value > 0 else { return nil }
+        return value
+    }
 
     private static let sampleRateAddress = AudioObjectPropertyAddress(
         mSelector: kAudioDevicePropertyNominalSampleRate,
