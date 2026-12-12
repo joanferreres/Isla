@@ -12,6 +12,10 @@ import IslandCore
     private var questionReply: ((Data?) -> Void)?
     @Published private(set) var answering = false
     @Published private(set) var answerProblem: String?
+    /// The last answer failed for lack of Accessibility: the card offers to grant it.
+    @Published private(set) var needsAccessibility = false
+    private var pendingAnswer: (question: AgentQuestion, option: String)?
+    private var accessTimer: Task<Void, Never>?
     /// Presses the answer in the app; replaced in tests.
     var pressAnswer: (AgentQuestion, String) async -> ClaudeAnswerer.Outcome = { await ClaudeAnswerer.answer(question: $0.text, label: $1) }
     /// The latest limit warning.
@@ -130,8 +134,35 @@ import IslandCore
             self.answering = false
             switch outcome {
             case .pressed: self.dismissQuestion()
-            case .noPermission: self.answerProblem = "Para contestar desde aquí, activa Isla en Privacidad y seguridad → Accesibilidad."
+            case .noPermission:
+                self.needsAccessibility = true
+                self.pendingAnswer = (question, option)
+                self.answerProblem = "Isla necesita permiso de Accesibilidad para pulsar la respuesta en Claude."
             case .notFound: self.answerProblem = "No encuentro esa pregunta en la ventana de Claude. Ábrela para contestar."
+            }
+        }
+    }
+
+    /// Card button: ask macOS for the permission, then send the answer by itself once it is granted.
+    func grantAccessibility() {
+        AccessibilityAccess.request()
+        // Keep the card while the user is in System Settings (it would otherwise go after a minute).
+        questionTimer?.cancel()
+        answerProblem = "Activa Isla en la lista de Accesibilidad. Si ya aparece activada, desactívala y vuelve a activarla. Contestaré sola en cuanto tenga permiso."
+        accessTimer?.cancel()
+        accessTimer = Task { [weak self] in
+            for _ in 0..<120 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                if AccessibilityAccess.isTrusted {
+                    self.needsAccessibility = false
+                    self.answerProblem = nil
+                    if let pending = self.pendingAnswer, self.question?.id == pending.question.id {
+                        self.pendingAnswer = nil
+                        self.answer(pending.question, with: pending.option)
+                    }
+                    return
+                }
             }
         }
     }
@@ -147,6 +178,9 @@ import IslandCore
         questionReply = nil
         answering = false
         answerProblem = nil
+        needsAccessibility = false
+        pendingAnswer = nil
+        accessTimer?.cancel()
         questionTimer?.cancel()
         question = nil
     }

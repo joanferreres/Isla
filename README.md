@@ -76,7 +76,7 @@ Concede solo lo que uses. Ruta base: **Ajustes del Sistema → Privacidad y segu
 | Permiso | Dónde activarlo | Para qué |
 | --- | --- | --- |
 | **Automatización → Music / Spotify** | Privacidad y seguridad → Automatización → Isla → **Music** o **Spotify** | Leer la canción y controlar reproducción, posición, volumen y aleatorio. Apple Music añade playlists y EQ. |
-| **Accesibilidad** | Privacidad y seguridad → Accesibilidad → activa **Isla** | Añadir canciones del catálogo a playlists y contestar desde el notch la caja de siguiente paso de Claude. |
+| **Accesibilidad** | Privacidad y seguridad → Accesibilidad → activa **Isla**. Si no aparece, pulsa **Dar permiso de Accesibilidad** en la tarjeta de la pregunta: la añade a la lista. | Añadir canciones del catálogo a playlists y contestar desde el notch la caja de siguiente paso de Claude. |
 | **Calendarios** | Privacidad y seguridad → Calendarios | Eventos del día y recordatorio previo. Isla solo lee. |
 | **Grabación de pantalla** | Privacidad y seguridad → Grabación de pantalla y de sistema | Solo el efecto visual al cerrar la tapa. No guarda vídeo. |
 | **Llavero** | Diálogo de macOS al conectar Claude/Cursor o al guardar API keys | Leer (solo para mostrar límites de uso) la sesión de Claude Desktop («Claude Safe Storage»), el OAuth de Claude Code o Cursor Safe Storage; guardar keys de Claude y ChatGPT para el EQ con IA. |
@@ -139,7 +139,7 @@ Sustitución manual: sal de Isla → descarga el ZIP → reemplaza la app en Apl
 
 ## Versión actual
 
-**Isla 0.8.95**.
+**Isla 0.8.96**.
 
 Artefactos de release esperados: `Isla.zip` + `SHA256SUMS.txt`. Firma: identidad personal `Isla Personal Code Signing` (Team ID vacío; **sin notarización**). Gatekeeper puede pedir «Abrir igualmente».
 

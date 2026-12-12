@@ -18,6 +18,21 @@ private struct AXNode: AnswerNode {
     func press() -> Bool { AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
 }
 
+/// Accessibility permission, needed to press buttons in Claude's window.
+@MainActor enum AccessibilityAccess {
+    static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    /// Adds Isla to Privacidad y seguridad → Accesibilidad (macOS only lists an app once it has
+    /// asked), shows the system prompt and opens that pane.
+    static func request() {
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary // kAXTrustedCheckOptionPrompt
+        _ = AXIsProcessTrustedWithOptions(options)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
 /// Presses, in Claude's window, the answer the user clicked on Isla's card.
 enum ClaudeAnswerer {
     enum Outcome: Equatable { case pressed, noPermission, notFound }

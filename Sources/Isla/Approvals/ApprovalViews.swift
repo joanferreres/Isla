@@ -77,6 +77,12 @@ private struct ApprovalCard: View {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Contestando en Claude…").font(.caption).foregroundStyle(.secondary) }
             } else if let problem = center.answerProblem {
                 Text(problem).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                if center.needsAccessibility {
+                    Button { center.grantAccessibility() } label: {
+                        Label("Dar permiso de Accesibilidad", systemImage: "hand.raised.fill").frame(maxWidth: .infinity, minHeight: 24)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.orange)
+                }
             }
             HStack {
                 Button("Cerrar") { center.dismissQuestion() }
