@@ -142,7 +142,9 @@ import IslandCore
             let position = music.displayPosition(at: context.date) - eq.playbackDelay + 0.2
                 + lyrics.offset(for: snapshot?.trackID)
             let current = text.index(at: position)
-            let fill = text.progress(at: position, duration: snapshot?.duration ?? 0)
+            // Singers attack a line's first syllable a touch before its timestamp.
+            // Always for the line on screen, so the lead never empties it just before the switch.
+            let fill = current.map { text.progress(ofLine: $0, at: position + 0.1, duration: snapshot?.duration ?? 0) } ?? 0
             ScrollViewReader { reader in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: large ? .center : .leading, spacing: large ? 18 : 10) {
