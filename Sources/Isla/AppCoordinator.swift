@@ -35,6 +35,7 @@ import IslandCore
  UserDefaults.standard.set(true,forKey:"recordDesktopPreferenceMigrated")
  }
  AdaptiveEQController.shared.configure(preferences: preferences, music: music)
+ _ = DisplayArrangementService.shared
  let isInFront:(AlertSource) -> Bool = { source in NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(source.bundleIDs.contains) ?? false }
  approvals.isInFront=isInFront
  activity.isInFront=isInFront

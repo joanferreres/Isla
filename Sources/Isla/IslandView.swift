@@ -12,6 +12,7 @@ import IslandCore
  let airDrop:AirDropService
  let showRecordPlayer:() -> Void
  let settings:() -> Void
+ @ObservedObject private var arrangement=DisplayArrangementService.shared
  @State private var selectedAI="Codex"
  /// An alert needs the full drawn notch for a moment on screens without one.
  @State private var alerting=false
@@ -47,6 +48,12 @@ import IslandCore
  .accessibilityLabel("Modo luna · avisos")
  .accessibilityValue(preferences.value.aiNotificationMode.title)
  .help(preferences.value.aiNotificationMode.title+" · Cambiar a "+preferences.value.aiNotificationMode.next.title)
+ if !arrangement.externals.isEmpty {
+ Menu { DisplaySideMenu(arrangement:arrangement) } label: { Image(systemName:"display.2").frame(width:24,height:28) }
+ .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+ .accessibilityLabel("Lado del monitor externo")
+ .help("¿Por qué lado del MacBook pasa el ratón al monitor?")
+ }
  Button(action:showRecordPlayer) { Image(systemName:"record.circle").frame(width:24,height:28) }
  .accessibilityLabel("Abrir tocadiscos")
  .help("Abrir tocadiscos")
@@ -116,6 +123,7 @@ import IslandCore
  ForEach(AINotificationMode.allCases,id:\.self) { mode in Text(mode.title).tag(mode) }
  }
  Button(model.state.pinned ? "Desfijar isla" : "Fijar isla") { model.toggle() }
+ if !arrangement.externals.isEmpty { Menu("Monitor externo") { DisplaySideMenu(arrangement:arrangement) } }
  Divider()
  Button("Ajustes…",action:settings)
  Divider()
@@ -140,6 +148,20 @@ import IslandCore
  }
 }
 
+
+/// One choice per side for each external monitor; the current side is ticked.
+private struct DisplaySideMenu:View {
+ @ObservedObject var arrangement:DisplayArrangementService
+ var body:some View {
+ ForEach(arrangement.externals) { display in
+ Section(arrangement.externals.count > 1 ? display.name : "\(display.name) · respecto al MacBook") {
+ ForEach(DisplaySide.allCases,id:\.self) { side in
+ Toggle(isOn:Binding(get:{ display.side == side },set:{ if $0 { arrangement.place(display.id,on:side) } })) { Label(side.title,systemImage:side.symbol) }
+ }
+ }
+ }
+ }
+}
 
 /// A drawn notch under the pointer: one short line, see NotchTabInfo.
 private struct VirtualNotchTab:View {

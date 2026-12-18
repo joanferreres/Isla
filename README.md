@@ -31,6 +31,17 @@ Isla convierte el notch del Mac en un espacio compacto para música, calendario,
 - Reparte el espacio entre música, calendario y actividad de IA.
 - Se puede fijar abierta y mostrar en una o todas las pantallas. En las que no tienen notch, Isla dibuja uno encima de la barra de menús: oculto en reposo, aparece al pasar el cursor por arriba en el centro con lo más urgente (Codex trabajando, próximo evento o un límite casi agotado).
 
+### Monitor externo: elige por qué lado pasa el ratón
+
+Con un monitor externo conectado no hace falta ir a **Ajustes del Sistema → Pantallas → Disposición** para decir dónde está.
+
+- Abre el notch y pulsa el icono de **dos pantallas** de la cabecera, o haz clic derecho en el notch → **Monitor externo**. El icono solo aparece si hay un monitor externo y la tapa del MacBook está abierta.
+- Elige **A la izquierda**, **Arriba**, **Abajo** o **A la derecha**. Es el borde de la pantalla del MacBook por el que el ratón pasa al monitor. La marca indica el lado actual.
+- El monitor se coloca **centrado** en ese borde. Si ya hay otra pantalla en ese lado, se pone a continuación. Si la barra de menús está en el monitor, ese no se mueve y es el MacBook el que se recoloca.
+- Con varios monitores, el menú muestra una sección para cada uno. Las pantallas en espejo no aparecen.
+- **Recuerda el lado de cada monitor** (por fabricante, modelo y número de serie). Al volver a conectarlo, si macOS lo ha puesto en otro sitio, Isla lo devuelve al lado elegido. Si lo cambias en Ajustes del Sistema con el monitor conectado, Isla adopta el nuevo lado y no lo deshace. Solo actúa al conectar el monitor, nunca al abrir la app.
+- No necesita permisos. Usa la API pública de configuración de pantallas de macOS y el cambio es el mismo que harías en Ajustes del Sistema.
+
 ### Apple Music, Spotify y tocadiscos
 
 - Fuente automática o selección manual de Apple Music / Spotify.
@@ -82,7 +93,7 @@ Concede solo lo que uses. Ruta base: **Ajustes del Sistema → Privacidad y segu
 | **Llavero** | Diálogo de macOS al conectar Claude/Cursor o al guardar API keys | Leer (solo para mostrar límites de uso) la sesión de Claude Desktop («Claude Safe Storage»), el OAuth de Claude Code o Cursor Safe Storage; guardar keys de Claude y ChatGPT para el EQ con IA. |
 | **Archivos / capturas** (opcional) | Al activar capturas en Ajustes | Guardar en `Escritorio/capturas` y copiar al portapapeles. |
 
-Isla **no** usa el micrófono. El Bluetooth solo lee el porcentaje de batería si el altavoz lo publica; no hay un interruptor aparte en Privacidad.
+Recolocar el monitor externo no necesita ningún permiso. Isla **no** usa el micrófono. El Bluetooth solo lee el porcentaje de batería si el altavoz lo publica; no hay un interruptor aparte en Privacidad.
 
 ## Primeros pasos (setup inicial)
 

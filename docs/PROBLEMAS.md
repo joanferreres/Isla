@@ -62,6 +62,18 @@ Debes iniciar sesión con tu propia cuenta en la aplicación correspondiente y a
 
 Requiere un sensor compatible y el permiso de Grabación de pantalla. Algunos modelos no se han probado. El efecto se atenúa de arriba abajo, acompaña la apertura inversa y se retira al mantener la tapa quieta unos tres segundos; si no ocurre, informa del modelo y macOS. La captura se usa durante el efecto y no guarda vídeo.
 
+## Elijo un lado del monitor externo y no se mueve
+
+- El icono de dos pantallas solo sale con un monitor externo conectado y la tapa del MacBook abierta. Con la tapa cerrada no hay pantalla del MacBook con la que colocarlo.
+- Las pantallas en espejo no se pueden colocar: desactiva la duplicación en **Ajustes del Sistema → Pantallas**.
+- Si la marca no cambia de lado, macOS ha rechazado el cambio. El motivo queda en el registro:
+
+  ```bash
+  log show --last 10m --info --predicate 'subsystem == "Isla" AND category == "DisplayArrangement"'
+  ```
+
+  «place requested» significa que el menú llegó a Isla. «placed» significa que macOS aplicó el cambio. «complete failed: N» lleva el código de error de macOS.
+
 ## Validación pendiente
 
 La versión 0.8.71 incluye las pruebas automatizadas del paquete y su ZIP se valida después de extraerlo en el Mac de desarrollo. Sigue pendiente confirmar el recorrido de los clics físicos y los sensores en más equipos. No se presenta la distribución por GitHub como una solución comprobada para todos los Macs compatibles. La distribución actual usa firma personal **sin notarización**.
